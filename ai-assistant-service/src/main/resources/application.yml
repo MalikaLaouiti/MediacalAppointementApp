@@ -1,0 +1,26 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: ai-assistant-service
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+# --- Assistant IA ---------------------------------------------------------------------------
+# Pour activer l'IA avec une cle GRATUITE (1 minute, sans carte bancaire) : definir la variable
+# d'environnement AI_API_KEY avant de lancer le service. Sans cle, l'assistant utilise un acces
+# public sans cle (best-effort) puis, si besoin, son moteur local : il fonctionne dans tous les cas.
+ai:
+  enabled: true
+  # Groq (cle gratuite : https://console.groq.com/keys) - API compatible OpenAI
+  url: https://api.groq.com/openai/v1/chat/completions
+  model: llama-3.3-70b-versatile
+  api-key: ${AI_API_KEY:}
+  # Acces public sans cle, utilise en plus si disponible
+  keyless-fallback: true
+  timeout-seconds: 15
+  cooldown-seconds: 60
