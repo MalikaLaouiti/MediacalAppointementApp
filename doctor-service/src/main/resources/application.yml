@@ -1,0 +1,19 @@
+server:
+  port: 8079
+
+spring:
+  application:
+    name: doctor-service
+  # Base MySQL de XAMPP (base "doctor_db" creee automatiquement)
+  datasource:
+    url: jdbc:mysql://localhost:3306/doctor_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: root
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
