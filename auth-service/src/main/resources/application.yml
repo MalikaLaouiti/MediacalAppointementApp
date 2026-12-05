@@ -1,0 +1,20 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: auth-service
+  # Base MySQL de XAMPP (utilisateur root sans mot de passe par defaut).
+  # La base "auth_db" est creee automatiquement si elle n'existe pas.
+  datasource:
+    url: jdbc:mysql://localhost:3306/auth_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: root
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update   # cree / met a jour les tables tout seul
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
