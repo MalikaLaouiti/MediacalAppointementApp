@@ -1,0 +1,33 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: appointment-service
+  # Base MySQL de XAMPP (base "appointment_db" creee automatiquement)
+  datasource:
+    url: jdbc:mysql://localhost:3306/appointment_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: root
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+  rabbitmq:
+    host: localhost
+    port: 5672
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      properties:
+        max.block.ms: 3000      # si Kafka est arrete, on n'attend pas plus de 3 secondes
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+# Kafka est optionnel : mettre KAFKA_ENABLED=true (et lancer "docker compose up -d") pour l'activer.
+# RabbitMQ (notifications) fonctionne dans tous les cas.
+app:
+  kafka:
+    enabled: ${KAFKA_ENABLED:false}
