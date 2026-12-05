@@ -1,0 +1,15 @@
+services:
+  # RabbitMQ : notifications (obligatoire)  -> interface http://localhost:15672 (guest/guest)
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  # Kafka : journal d'activite (optionnel, voir README)
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka
+    ports:
+      - "9092:9092"
