@@ -247,6 +247,9 @@ let adminDoctors = [];
 let selectedSpecialty = '';
 let specialtiesList = [];
 
+let doctorSearch = '';
+
+// Etape 1 : liste des medecins (on garde recherche et filtre quand on revient du detail)
 async function showDoctors() {
     try {
         allDoctors = await api('/doctor-service/doctors');
@@ -254,14 +257,18 @@ async function showDoctors() {
         return showError(e);
     }
     selectedSpecialty = '';
+    doctorSearch = '';
     specialtiesList = [...new Set(allDoctors.map(d => d.specialty))];
+    renderDoctorList();
+}
 
+function renderDoctorList() {
     $('view').innerHTML = `
         <div class="page-title"><h2>Trouvez votre médecin</h2></div>
         <div class="filters">
-            <input id="doctor-search" placeholder="Rechercher un médecin…" oninput="renderDoctorCards()">
-            <button class="chip active" onclick="filterSpecialty(-1, this)">Toutes</button>
-            ${specialtiesList.map((s, i) => `<button class="chip" onclick="filterSpecialty(${i}, this)">${esc(s)}</button>`).join('')}
+            <input id="doctor-search" placeholder="Rechercher un médecin…" value="${esc(doctorSearch)}" oninput="renderDoctorCards()">
+            <button class="chip ${selectedSpecialty ? '' : 'active'}" onclick="filterSpecialty(-1, this)">Toutes</button>
+            ${specialtiesList.map((s, i) => `<button class="chip ${s === selectedSpecialty ? 'active' : ''}" onclick="filterSpecialty(${i}, this)">${esc(s)}</button>`).join('')}
         </div>
         <div class="grid" id="doctor-grid"></div>`;
     renderDoctorCards();
@@ -274,8 +281,13 @@ function filterSpecialty(index, button) {
     renderDoctorCards();
 }
 
+function avatar(d) {
+    return `<div class="doctor-avatar" style="background:${AVATAR_COLORS[d.id % AVATAR_COLORS.length]}">${esc(d.name.replace('Dr. ', '').charAt(0))}</div>`;
+}
+
 function renderDoctorCards() {
-    const search = $('doctor-search').value.toLowerCase();
+    doctorSearch = $('doctor-search').value;
+    const search = doctorSearch.toLowerCase();
     const list = allDoctors.filter(d =>
         (!selectedSpecialty || d.specialty === selectedSpecialty) &&
         d.name.toLowerCase().includes(search));
@@ -287,25 +299,51 @@ function renderDoctorCards() {
     $('doctor-grid').innerHTML = list.map(d => `
         <div class="card doctor-card">
             <div class="doctor-head">
-                <div class="doctor-avatar" style="background:${AVATAR_COLORS[d.id % AVATAR_COLORS.length]}">${esc(d.name.replace('Dr. ', '').charAt(0))}</div>
+                ${avatar(d)}
                 <div>
                     <h3>${esc(d.name)}</h3>
                     <span class="badge spec">${esc(d.specialty)}</span>
                 </div>
             </div>
-            <button class="btn" onclick="loadSlots(${d.id}, this)">${ic('calendar')}Voir les créneaux</button>
-            <div class="slots-box" id="slots-${d.id}"></div>
+            <button class="btn" onclick="showDoctorDetail(${d.id})">Choisir ce médecin</button>
         </div>`).join('');
 }
 
+// Etape 2 : fiche du medecin + creneaux libres (ou retour a la liste)
+function showDoctorDetail(doctorId) {
+    const d = allDoctors.find(x => x.id === doctorId);
+    const row = (label, value) => value ? `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>` : '';
+    $('view').innerHTML = `
+        <button class="btn ghost small back" onclick="renderDoctorList()">${ic('arrow-left')}Retour à la liste des médecins</button>
+        <div class="card doctor-detail">
+            <div class="doctor-head">
+                ${avatar(d)}
+                <div><h2>${esc(d.name)}</h2><span class="badge spec">${esc(d.specialty)}</span></div>
+            </div>
+            ${d.bio ? `<p>${esc(d.bio)}</p>` : ''}
+            <dl class="info">
+                ${row('Téléphone', d.phone)}
+                ${row('Adresse', d.address)}
+                ${d.experienceYears ? row('Expérience', d.experienceYears + ' ans') : ''}
+                ${Number(d.consultationFee) ? row('Tarif', d.consultationFee + ' TND') : ''}
+            </dl>
+        </div>
+        <h3>Créneaux disponibles</h3>
+        <div id="slots-${d.id}"><p class="muted">Chargement…</p></div>`;
+    loadSlots(doctorId);
+}
+
 // Charge les creneaux libres d'un medecin et les regroupe par jour
-async function loadSlots(doctorId, button) {
+async function loadSlots(doctorId) {
     const box = $('slots-' + doctorId);
+    if (!box) {
+        return;
+    }
     try {
         const slots = await api(`/doctor-service/doctors/${doctorId}/slots?availableOnly=true`);
         const doctor = allDoctors.find(d => d.id === doctorId);
         if (slots.length === 0) {
-            box.innerHTML = '<p class="muted">Aucun créneau libre pour le moment.</p>';
+            box.innerHTML = '<p class="muted">Aucun créneau libre pour le moment. Choisissez un autre médecin.</p>';
             return;
         }
         const byDay = {};
@@ -318,9 +356,8 @@ async function loadSlots(doctorId, button) {
             <div class="slot-list">
                 ${byDay[day].map(s => `<button class="slot" onclick="bookByRef(${keep({ doctorId, slotId: s.id, doctorName: doctor.name, dateTime: s.dateTime })})">${formatTime(s.dateTime)}</button>`).join('')}
             </div>`).join('');
-        button.innerHTML = ic('refresh') + 'Actualiser les créneaux';
     } catch (e) {
-        toast(e.message, 'error');
+        box.innerHTML = `<p class="muted">${esc(e.message)}</p>`;
     }
 }
 
@@ -344,10 +381,7 @@ async function bookSlot(doctorId, slotId, doctorName, dateTime) {
         toast(' Rendez-vous confirmé avec ' + doctorName, 'success');
         // on rafraichit la page courante
         if (currentView === 'doctors') {
-            const box = $('slots-' + doctorId);
-            if (box) {
-                loadSlots(doctorId, box.parentElement.querySelector('.btn'));
-            }
+            loadSlots(doctorId);
         } else if (currentView === 'appointments') {
             showAppointments();
         }
@@ -833,6 +867,6 @@ try {
 // Les onclick="..." du HTML generé ont besoin de fonctions globales (le script est un module)
 Object.assign(window, {
     showAuthTab, doLogin, doRegister, logout, navigate, filterSpecialty, renderDoctorCards, loadSlots,
-    bookByRef, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, addSlots,
+    bookByRef, showDoctorDetail, renderDoctorList, renderDoctorCards, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, addSlots,
     deleteSlot, toggleChat, quickChat, sendChat, bookFromChat, cancelFromChat
 });

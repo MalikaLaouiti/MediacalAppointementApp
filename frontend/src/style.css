@@ -216,3 +216,12 @@ tr:last-child td { border-bottom: 0; }
   .user-chip { margin-left: auto; }
   .row-card { flex-wrap: wrap; }
 }
+
+/* ---------- Fiche medecin ---------- */
+.back { margin-bottom: 16px; }
+.doctor-detail { margin-bottom: 24px; display: grid; gap: 14px; }
+.doctor-detail h2 { margin: 0 0 4px; }
+.doctor-detail p { margin: 0; color: var(--text-secondary); }
+.info { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.info dt { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
+.info dd { margin: 2px 0 0; font-weight: 600; }
