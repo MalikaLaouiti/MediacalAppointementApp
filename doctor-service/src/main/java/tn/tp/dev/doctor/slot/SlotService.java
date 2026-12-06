@@ -37,6 +37,8 @@ public class SlotService {
         slot.setId(null);
         slot.setDoctorId(doctorId);
         slot.setBooked(false);
+        slot.setPatientId(0L);
+        slot.setPatientName("");
         return slotRepository.save(slot);
     }
 
@@ -55,8 +57,8 @@ public class SlotService {
         }
         slot.setBooked(true);
         if (request != null) {
-            slot.setPatientId(request.patientId());
-            slot.setPatientName(request.patientName());
+            slot.setPatientId(request.patientId() != null ? request.patientId() : 0L);
+            slot.setPatientName(request.patientName() != null ? request.patientName() : "");
         }
         return slotRepository.save(slot);
     }
@@ -64,8 +66,8 @@ public class SlotService {
     public Slot release(Long doctorId, Long slotId) {
         Slot slot = findSlotOfDoctor(doctorId, slotId);
         slot.setBooked(false);
-        slot.setPatientId(null);
-        slot.setPatientName(null);
+        slot.setPatientId(0L);
+        slot.setPatientName("");
         return slotRepository.save(slot);
     }
 

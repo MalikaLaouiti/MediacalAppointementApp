@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Bean;
 
 import tn.tp.dev.doctor.doctor.Doctor;
 import tn.tp.dev.doctor.doctor.DoctorRepository;
+import tn.tp.dev.doctor.doctor.DoctorService;
 import tn.tp.dev.doctor.slot.Slot;
 import tn.tp.dev.doctor.slot.SlotRepository;
 
@@ -42,6 +43,18 @@ public class DoctorServiceApplication {
                         "Medecin generaliste, consultations et suivi de famille.", 6, new BigDecimal("40")));
             }
 
+            // 1b. Anciennes lignes : on remplace les NULL existants par des valeurs par defaut
+            for (Doctor doctor : doctorRepository.findAll()) {
+                doctorRepository.save(DoctorService.withoutNulls(doctor));
+            }
+            for (Slot slot : slotRepository.findAll()) {
+                if (slot.getPatientId() == null || slot.getPatientName() == null) {
+                    if (slot.getPatientId() == null) slot.setPatientId(0L);
+                    if (slot.getPatientName() == null) slot.setPatientName("");
+                    slotRepository.save(slot);
+                }
+            }
+
             // 2. Les creneaux passent avec le temps : si un medecin n'a plus aucun creneau
             //    libre a venir, on lui en genere pour les 7 prochains jours.
             for (Doctor doctor : doctorRepository.findAll()) {
@@ -65,7 +78,7 @@ public class DoctorServiceApplication {
             for (int hour : hours) {
                 LocalDateTime dateTime = date.atTime(hour, 0);
                 if (!slotRepository.existsByDoctorIdAndDateTime(doctor.getId(), dateTime)) {
-                    slotRepository.save(new Slot(null, doctor.getId(), dateTime, false, null, null));
+                    slotRepository.save(new Slot(null, doctor.getId(), dateTime, false, 0L, ""));
                 }
             }
         }

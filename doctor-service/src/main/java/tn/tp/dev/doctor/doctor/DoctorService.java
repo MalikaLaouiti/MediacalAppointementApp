@@ -38,7 +38,17 @@ public class DoctorService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Experience et tarif doivent etre positifs");
         }
         doctor.setId(null);
-        return doctorRepository.save(doctor);
+        return doctorRepository.save(withoutNulls(doctor));
+    }
+
+    // Remplace les valeurs absentes par des valeurs par defaut : pas de NULL en base
+    public static Doctor withoutNulls(Doctor d) {
+        if (d.getPhone() == null) d.setPhone("");
+        if (d.getAddress() == null) d.setAddress("");
+        if (d.getBio() == null) d.setBio("");
+        if (d.getExperienceYears() == null) d.setExperienceYears(0);
+        if (d.getConsultationFee() == null) d.setConsultationFee(java.math.BigDecimal.ZERO);
+        return d;
     }
 
     @Transactional
