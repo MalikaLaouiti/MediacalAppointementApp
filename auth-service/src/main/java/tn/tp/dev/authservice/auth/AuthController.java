@@ -43,12 +43,13 @@ public class AuthController {
         // 2. verifier le mot de passe (compare avec le hash BCrypt de la base)
         if (found.isPresent() && passwordEncoder.matches(request.password(), found.get().getPassword())) {
             User user = found.get();
-            String token = jwtService.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getFullName());
+            String token = jwtService.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getFullName(), user.getDoctorId());
             return ResponseEntity.ok(Map.of(
                     "token", token,
                     "username", user.getUsername(),
                     "fullName", user.getFullName(),
-                    "role", user.getRole()));
+                    "role", user.getRole(),
+                    "doctorId", user.getDoctorId()));
         }
         return error(HttpStatus.UNAUTHORIZED, "Identifiant ou mot de passe incorrect");
     }
@@ -82,6 +83,42 @@ public class AuthController {
         userRepository.save(user);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("message", "Compte cree, vous pouvez vous connecter"));
+    }
+
+    // POST /auth/doctors (ADMIN) : cree le compte de connexion d'un medecin existant
+    @PostMapping("/doctors")
+    public ResponseEntity<?> createDoctorAccount(@RequestBody DoctorAccountRequest request,
+                                                 @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        // auth-service n'a pas de filtre JWT : on verifie ici que l'appelant est ADMIN
+        if (!isAdmin(authHeader)) {
+            return error(HttpStatus.FORBIDDEN, "Reserve a l'administrateur");
+        }
+        if (request.doctorId() == null || isBlank(request.fullName()) || isBlank(request.username())
+                || isBlank(request.email()) || isBlank(request.password()) || request.password().length() < 4) {
+            return error(HttpStatus.BAD_REQUEST, "Tous les champs sont obligatoires (mot de passe : 4 caracteres minimum)");
+        }
+        if (userRepository.existsByUsername(request.username()) || userRepository.existsByEmail(request.email())
+                || userRepository.existsByDoctorId(request.doctorId())) {
+            return error(HttpStatus.CONFLICT, "Ce compte (identifiant, email ou medecin) existe deja");
+        }
+        User user = new User();
+        user.setFullName(request.fullName().trim());
+        user.setUsername(request.username().trim());
+        user.setEmail(request.email().trim());
+        user.setPassword(passwordEncoder.encode(request.password()));
+        user.setRole("DOCTOR");
+        user.setDoctorId(request.doctorId());
+        userRepository.save(user);
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("message", "Compte medecin cree"));
+    }
+
+    private boolean isAdmin(String authHeader) {
+        try {
+            return authHeader != null && authHeader.startsWith("Bearer ")
+                    && "ADMIN".equals(jwtService.validateToken(authHeader.substring(7)).get("role", String.class));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private boolean isBlank(String s) {

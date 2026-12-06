@@ -18,10 +18,10 @@ public class Doctor {
     private Long id;
     private String name;
     private String specialty;
-    private String phone;
-    private String address;
+    private String phone = "";
+    private String address = "";
     @Column(length = 1000)
-    private String bio;
-    private Integer experienceYears;      // wrappers : les anciennes lignes ont NULL dans ces colonnes
-    private BigDecimal consultationFee;   // en dinars (TND)
+    private String bio = "";
+    private Integer experienceYears = 0;
+    private BigDecimal consultationFee = BigDecimal.ZERO;   // en dinars (TND)
 }

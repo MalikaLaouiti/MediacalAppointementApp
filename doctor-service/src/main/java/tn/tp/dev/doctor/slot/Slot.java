@@ -20,6 +20,6 @@ public class Slot {
     private Long doctorId;
     private LocalDateTime dateTime;
     private boolean booked;
-    private Long patientId;        // renseignes a la reservation, vides quand le creneau est libre
-    private String patientName;
+    private Long patientId = 0L;        // renseignes a la reservation ; 0 et "" = creneau libre
+    private String patientName = "";
 }

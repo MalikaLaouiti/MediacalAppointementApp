@@ -34,6 +34,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 String role = claims.get("role", String.class);
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                         claims.getSubject(), null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+                Number doctorId = claims.get("doctorId", Number.class);
+                authentication.setDetails(doctorId == null ? 0L : doctorId.longValue());   // id fiche medecin (0 = aucun)
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (Exception e) {
                 // token invalide ou expire -> 401
