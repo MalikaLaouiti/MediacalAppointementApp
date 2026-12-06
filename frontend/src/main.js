@@ -1,9 +1,10 @@
 /* =====================================================================
    MediRDV - interface web (JavaScript simple, sans framework)
-   Tous les appels passent par la Gateway : http://localhost:8888
+   Appels relatifs : proxifiés par Vite vers la Gateway (http://localhost:8888)
    ===================================================================== */
 
 // ---------- Variables globales ----------
+const ic = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
 let token = null;          // le JWT
 let user = null;           // { username, fullName, role }
 let currentView = null;
@@ -11,7 +12,7 @@ let toastedCount = null;   // notifications deja annoncees par une alerte
 let seenCount = null;      // notifications deja vues sur la page Notifications
 let stash = [];            // objets gardes en memoire pour les boutons (evite les soucis d'apostrophes)
 let notificationTimer = null;
-const AVATAR_COLORS = ['#6366f1', '#06b6d4', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444'];
+const AVATAR_COLORS = ['#52796F', '#84A98C', '#354F52', '#4385B8', '#78857D', '#D97706'];
 
 // ---------- Petits outils ----------
 
@@ -192,18 +193,18 @@ function startApp() {
 
     // Le menu depend du role
     const tabs = user.role === 'ADMIN'
-        ? [['dashboard', '📊 Tableau de bord'], ['manage', '🩺 Médecins'], ['appointments', '🗓️ Rendez-vous'],
-           ['notifications', '🔔 Notifications'], ['audit', '📜 Journal Kafka']]
-        : [['doctors', '🩺 Médecins'], ['appointments', '🗓️ Mes rendez-vous'], ['notifications', '🔔 Notifications']];
+        ? [['dashboard', 'Tableau de bord', 'chart'], ['manage', 'Médecins', 'stethoscope'], ['appointments', 'Rendez-vous', 'calendar'],
+           ['notifications', 'Notifications', 'bell'], ['audit', 'Journal Kafka', 'log']]
+        : [['doctors', 'Médecins', 'stethoscope'], ['appointments', 'Mes rendez-vous', 'calendar'], ['notifications', 'Notifications', 'bell']];
 
     $('nav').innerHTML = tabs.map(t =>
-        `<button id="nav-${t[0]}" onclick="navigate('${t[0]}')">${t[1]}<span class="count" id="count-${t[0]}" hidden></span></button>`
+        `<button id="nav-${t[0]}" onclick="navigate('${t[0]}')">${ic(t[2])}${t[1]}<span class="count" id="count-${t[0]}" hidden></span></button>`
     ).join('');
 
     navigate(tabs[0][0]);
 
     // Message de bienvenue du chatbot
-    addBotMessage('Bonjour ' + user.fullName.split(' ')[0] + ' ! 👋 Décrivez-moi vos symptômes ou demandez par exemple « liste des médecins » ou « mes rendez-vous ».');
+    addBotMessage('Bonjour ' + user.fullName.split(' ')[0] + ' ! Décrivez-moi vos symptômes ou demandez par exemple « liste des médecins » ou « mes rendez-vous ».');
 
     // On verifie les nouvelles notifications toutes les 6 secondes
     checkNotifications();
@@ -231,11 +232,11 @@ function navigate(view) {
 }
 
 function showError(e) {
-    $('view').innerHTML = `<div class="card empty"><span class="big-emoji">⚠️</span>${esc(e.message)}</div>`;
+    $('view').innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
 }
 
-function emptyBox(emoji, text) {
-    return `<div class="card empty"><span class="big-emoji">${emoji}</span>${text}</div>`;
+function emptyBox(text) {
+    return `<div class="card empty">${text}</div>`;
 }
 
 // =====================================================================
@@ -258,7 +259,7 @@ async function showDoctors() {
     $('view').innerHTML = `
         <div class="page-title"><h2>Trouvez votre médecin</h2></div>
         <div class="filters">
-            <input id="doctor-search" placeholder="🔍 Rechercher un médecin…" oninput="renderDoctorCards()">
+            <input id="doctor-search" placeholder="Rechercher un médecin…" oninput="renderDoctorCards()">
             <button class="chip active" onclick="filterSpecialty(-1, this)">Toutes</button>
             ${specialtiesList.map((s, i) => `<button class="chip" onclick="filterSpecialty(${i}, this)">${esc(s)}</button>`).join('')}
         </div>
@@ -292,7 +293,7 @@ function renderDoctorCards() {
                     <span class="badge spec">${esc(d.specialty)}</span>
                 </div>
             </div>
-            <button class="btn" onclick="loadSlots(${d.id}, this)">📅 Voir les créneaux</button>
+            <button class="btn" onclick="loadSlots(${d.id}, this)">${ic('calendar')}Voir les créneaux</button>
             <div class="slots-box" id="slots-${d.id}"></div>
         </div>`).join('');
 }
@@ -317,7 +318,7 @@ async function loadSlots(doctorId, button) {
             <div class="slot-list">
                 ${byDay[day].map(s => `<button class="slot" onclick="bookByRef(${keep({ doctorId, slotId: s.id, doctorName: doctor.name, dateTime: s.dateTime })})">${formatTime(s.dateTime)}</button>`).join('')}
             </div>`).join('');
-        button.textContent = '🔄 Actualiser les créneaux';
+        button.innerHTML = ic('refresh') + 'Actualiser les créneaux';
     } catch (e) {
         toast(e.message, 'error');
     }
@@ -340,7 +341,7 @@ async function bookSlot(doctorId, slotId, doctorName, dateTime) {
             method: 'POST',
             body: JSON.stringify({ doctorId, slotId, patientName: user.fullName })
         });
-        toast('✅ Rendez-vous confirmé avec ' + doctorName, 'success');
+        toast(' Rendez-vous confirmé avec ' + doctorName, 'success');
         // on rafraichit la page courante
         if (currentView === 'doctors') {
             const box = $('slots-' + doctorId);
@@ -365,6 +366,9 @@ async function bookSlot(doctorId, slotId, doctorName, dateTime) {
 // =====================================================================
 //  RENDEZ-VOUS (patient : les siens / admin : tous)
 // =====================================================================
+let apptFilter = 'ALL';
+function setApptFilter(k) { apptFilter = k; showAppointments(); }
+
 async function showAppointments() {
     const isAdmin = user.role === 'ADMIN';
     let list;
@@ -376,21 +380,24 @@ async function showAppointments() {
     const title = isAdmin ? 'Tous les rendez-vous' : 'Mes rendez-vous';
     if (list.length === 0) {
         $('view').innerHTML = `<div class="page-title"><h2>${title}</h2></div>` +
-            emptyBox('🗓️', "Aucun rendez-vous pour l'instant.");
+            emptyBox("Aucun rendez-vous pour l'instant.");
         return;
     }
+    const shown = list.filter(a => apptFilter === 'ALL' || a.status === apptFilter);
+    const chips = [['ALL', 'Tous'], ['CONFIRMED', 'Confirmés'], ['CANCELLED', 'Annulés']].map(([k, l]) =>
+        `<button class="chip ${apptFilter === k ? 'active' : ''}" onclick="setApptFilter('${k}')">${l}</button>`).join('');
     $('view').innerHTML = `
-        <div class="page-title"><h2>${title}</h2><span class="muted">${list.length} rendez-vous</span></div>
+        <div class="page-title"><h2>${title}</h2><span class="muted">${shown.length} rendez-vous</span></div>
+        <div class="filters">${chips}</div>
         <div class="list">
-            ${list.map(a => `
+            ${shown.map(a => `
                 <div class="card row-card">
-                    <div class="row-icon">${a.status === 'CONFIRMED' ? '✅' : '❌'}</div>
                     <div class="row-main">
                         <b>${esc(a.doctorName)}</b>
                         <small>${esc(formatFull(a.slotTime))}${isAdmin ? ' · Patient : ' + esc(a.patientName) : ''}</small>
                     </div>
                     <span class="badge ${a.status === 'CONFIRMED' ? 'ok' : 'off'}">${a.status === 'CONFIRMED' ? 'Confirmé' : 'Annulé'}</span>
-                    ${a.status === 'CONFIRMED' ? `<button class="btn small danger" onclick="cancelAppointment(${a.id})">Annuler</button>` : ''}
+                    ${a.status === 'CONFIRMED' ? `<button class="btn small danger" onclick="cancelAppointment(${a.id})">${ic('x')}Annuler</button>` : ''}
                 </div>`).join('')}
         </div>`;
 }
@@ -431,10 +438,9 @@ async function showNotifications() {
     updateNotificationBadge(0);
 
     $('view').innerHTML = `<div class="page-title"><h2>Notifications</h2><span class="muted">${list.length} au total</span></div>` +
-        (list.length === 0 ? emptyBox('🔔', 'Aucune notification pour le moment.') :
+        (list.length === 0 ? emptyBox('Aucune notification pour le moment.') :
             `<div class="list">${list.map(n => `
                 <div class="card row-card">
-                    <div class="row-icon">${n.type === 'CANCELLED' ? '❌' : '✅'}</div>
                     <div class="row-main">
                         <b>${esc(n.message)}</b>
                         <small>${new Date(n.createdAt).toLocaleString('fr-FR')}</small>
@@ -454,7 +460,7 @@ async function checkNotifications() {
             toastedCount = list.length;
             seenCount = list.length;
         } else if (list.length > toastedCount) {
-            toast('🔔 ' + list[0].message);   // list[0] = la plus recente
+            toast('' + list[0].message);   // list[0] = la plus recente
             toastedCount = list.length;
         }
         if (currentView === 'notifications' && list.length !== seenCount) {
@@ -531,11 +537,11 @@ async function showManageDoctors() {
     $('view').innerHTML = `
         <div class="page-title"><h2>Gestion des médecins</h2></div>
         <div class="card" style="margin-bottom:22px">
-            <h3>➕ Ajouter un médecin</h3>
+            <h3>Ajouter un médecin</h3>
             <div class="inline-form">
                 <div><label>Nom</label><input id="new-doctor-name" placeholder="Dr. Prénom Nom"></div>
                 <div><label>Spécialité</label><input id="new-doctor-specialty" placeholder="Cardiologie"></div>
-                <button class="btn" onclick="addDoctor()">Ajouter</button>
+                <button class="btn" onclick="addDoctor()">${ic('plus')}Ajouter</button>
             </div>
         </div>
         ${doctors.map(d => `
@@ -544,8 +550,8 @@ async function showManageDoctors() {
                     <div class="doctor-avatar" style="background:${AVATAR_COLORS[d.id % AVATAR_COLORS.length]}">${esc(d.name.replace('Dr. ', '').charAt(0))}</div>
                     <div><h3>${esc(d.name)}</h3><span class="badge spec">${esc(d.specialty)}</span></div>
                     <div class="actions">
-                        <button class="btn small ghost" onclick="toggleAdminSlots(${d.id})">📅 Créneaux</button>
-                        <button class="btn small danger" onclick="deleteDoctor(${d.id})">Supprimer</button>
+                        <button class="btn small ghost" onclick="toggleAdminSlots(${d.id})">${ic('calendar')}Créneaux</button>
+                        <button class="btn small danger" onclick="deleteDoctor(${d.id})">${ic('trash')}Supprimer</button>
                     </div>
                 </div>
                 <div class="panel" id="admin-slots-${d.id}" hidden></div>
@@ -613,7 +619,7 @@ async function renderAdminSlots(doctorId) {
         <div class="hours" id="slot-hours-${doctorId}">
             ${[8, 9, 10, 11, 14, 15, 16, 17].map(h => `<label><input type="checkbox" value="${h}"> ${h}h00</label>`).join('')}
         </div>
-        <button class="btn small" onclick="addSlots(${doctorId})">Ajouter les créneaux cochés</button>
+        <button class="btn small" onclick="addSlots(${doctorId})">${ic('plus')}Ajouter les créneaux cochés</button>
 
         <h3 style="margin-top:20px">Créneaux à venir (${upcoming.length})</h3>
         ${upcoming.length === 0 ? '<p class="muted">Aucun créneau à venir.</p>' : `
@@ -621,7 +627,7 @@ async function renderAdminSlots(doctorId) {
             ${upcoming.map(s => `
                 <span class="slot ${s.booked ? 'booked' : ''} slot-admin">
                     ${esc(new Date(s.dateTime).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }))} ${formatTime(s.dateTime)}
-                    ${s.booked ? '(réservé)' : `<button onclick="deleteSlot(${doctorId}, ${s.id})">✕</button>`}
+                    ${s.booked ? '(réservé)' : `<button onclick="deleteSlot(${doctorId}, ${s.id})" title="Supprimer" aria-label="Supprimer">${ic('x')}</button>`}
                 </span>`).join('')}
         </div>`}`;
 }
@@ -671,7 +677,7 @@ async function showAudit() {
     $('view').innerHTML = `
         <div class="page-title"><h2>Journal d'activité (Kafka)</h2></div>` +
         (list.length === 0
-            ? emptyBox('📜', "Aucun événement. Kafka est optionnel : lancez-le avec <code>docker compose up -d</code> puis démarrez les services avec <code>KAFKA_ENABLED=true</code>.")
+            ? emptyBox("Aucun événement. Kafka est optionnel : lancez-le avec <code>docker compose up -d</code> puis démarrez les services avec <code>KAFKA_ENABLED=true</code>.")
             : `<div class="card table-wrap"><table>
                 <tr><th>Date</th><th>Événement</th><th>Patient</th><th>Médecin</th><th>Créneau</th></tr>
                 ${list.map(l => `
@@ -762,7 +768,7 @@ function renderBotAnswer(r) {
     if (r.suggestions && r.suggestions.length > 0) {
         html += '<div class="chat-slots">' + r.suggestions.map(s =>
             `<button class="chat-slot" onclick="bookFromChat(${keep({ doctorId: s.doctorId, slotId: s.slotId, doctorName: s.doctorName, dateTime: s.dateTime })})">
-                <b>${esc(s.doctorName)}</b> · ${esc(s.specialty)}<br>📅 ${esc(formatFull(s.dateTime))}
+                <b>${esc(s.doctorName)}</b> · ${esc(s.specialty)}<br>${esc(formatFull(s.dateTime))}
             </button>`).join('') + '</div>';
     }
 
@@ -771,18 +777,18 @@ function renderBotAnswer(r) {
         html += '<div class="chat-slots">' + r.appointments.map(a =>
             `<div class="chat-appt">
                 <span><b>${esc(a.doctorName)}</b><br>${esc(formatFull(a.slotTime))}<br>
-                ${a.status === 'CONFIRMED' ? '✅ Confirmé' : '❌ Annulé'}</span>
-                ${a.status === 'CONFIRMED' ? `<button class="btn small danger" onclick="cancelFromChat(${a.id})">Annuler</button>` : ''}
+                ${a.status === 'CONFIRMED' ? 'Confirmé' : 'Annulé'}</span>
+                ${a.status === 'CONFIRMED' ? `<button class="btn small danger" onclick="cancelFromChat(${a.id})">${ic('x')}Annuler</button>` : ''}
             </div>`).join('') + '</div>';
     }
 
     // D'ou vient la reponse ?
     const sources = {
-        BOT: '📊 Données de la clinique',
-        LOCAL: '🧠 Assistant local',
-        LOCAL_SAFETY: '🚨 Alerte de sécurité'
+        BOT: 'Données de la clinique',
+        LOCAL: 'Assistant local',
+        LOCAL_SAFETY: 'Alerte de sécurité'
     };
-    const source = r.source && r.source.startsWith('AI:') ? '🤖 Intelligence artificielle' : sources[r.source];
+    const source = r.source && r.source.startsWith('AI:') ? 'Intelligence artificielle' : sources[r.source];
     if (source) {
         html += `<span class="source">${source}</span>`;
     }
@@ -798,7 +804,7 @@ async function bookFromChat(ref) {
     const b = stash[ref];
     const ok = await bookSlot(b.doctorId, b.slotId, b.doctorName, b.dateTime);
     if (ok) {
-        addBotMessage('✅ Votre rendez-vous avec ' + b.doctorName + ' le ' + formatFull(b.dateTime) + ' est confirmé. Une notification vous a été envoyée.');
+        addBotMessage('Votre rendez-vous avec ' + b.doctorName + ' le ' + formatFull(b.dateTime) + ' est confirmé. Une notification vous a été envoyée.');
     }
 }
 
@@ -812,14 +818,21 @@ async function cancelFromChat(id) {
 // =====================================================================
 //  AU CHARGEMENT DE LA PAGE
 // =====================================================================
-window.onload = function () {
-    $('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+$('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
-    // Session deja ouverte ? (le token est garde dans le navigateur)
+// Session deja ouverte ? (le token est garde dans le navigateur)
+try {
     const saved = JSON.parse(localStorage.getItem('medirdv') || 'null');
     if (saved && saved.token && isTokenValid(saved.token)) {
         token = saved.token;
         user = saved.user;
         startApp();
     }
-};
+} catch (e) { /* stockage indisponible */ }
+
+// Les onclick="..." du HTML generé ont besoin de fonctions globales (le script est un module)
+Object.assign(window, {
+    showAuthTab, doLogin, doRegister, logout, navigate, filterSpecialty, renderDoctorCards, loadSlots,
+    bookByRef, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, addSlots,
+    deleteSlot, toggleChat, quickChat, sendChat, bookFromChat, cancelFromChat
+});
