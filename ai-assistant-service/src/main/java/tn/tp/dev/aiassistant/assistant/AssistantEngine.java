@@ -14,6 +14,7 @@ import tn.tp.dev.aiassistant.triage.TriageResult;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -98,22 +99,64 @@ public class AssistantEngine {
                     false, result.source());
         }
 
-        // 4. Medecins et creneaux
-        List<Suggestion> suggestions = directoryDown ? List.of() : findSuggestions(result.specialty(), doctors, authHeader);
-
+        // 4. Medecins (classes par nombre de rendez-vous) et creneaux : specialite conseillee + une alternative
         StringBuilder reply = new StringBuilder(result.reply());
+        List<Suggestion> suggestions = new ArrayList<>();
         if (directoryDown) {
             reply.append(" L'annuaire des médecins est momentanément indisponible, réessayez dans un instant.");
-        } else if (suggestions.isEmpty()) {
-            reply.append(" Aucun créneau libre n'a été trouvé pour cette spécialité pour le moment.");
-            if (!specialties.isEmpty()) {
-                reply.append(" Spécialités disponibles : ").append(String.join(", ", specialties)).append(".");
-            }
         } else {
-            reply.append(" Voici les prochains créneaux disponibles :");
+            Map<Long, Long> counts = chatbot.popularity(authHeader);
+            String secondary = pickAlternative(text, result.specialty(), doctors);
+            boolean found = appendDoctors(reply, suggestions, "Médecins conseillés", result.specialty(), doctors, counts, authHeader, MAX_DOCTORS);
+            if (secondary != null) {
+                found |= appendDoctors(reply, suggestions, "Autre option", secondary, doctors, counts, authHeader, 1);
+            }
+            if (!found) {
+                reply.append(" Aucun médecin n'est disponible pour cette spécialité pour le moment.");
+            }
+            if (suggestions.isEmpty()) {
+                reply.append(" Aucun créneau libre n'a été trouvé pour cette spécialité pour le moment.");
+                if (!specialties.isEmpty()) {
+                    reply.append(" Spécialités disponibles : ").append(String.join(", ", specialties)).append(".");
+                }
+            } else {
+                reply.append("\n\nVoici les prochains créneaux disponibles :");
+            }
         }
         return new ChatResponse(reply.toString(), result.specialty(), result.urgency(), result.source(),
                 suggestions, DISCLAIMER);
+    }
+
+    /** Deuxieme specialite plausible (ex. vomissements : Gastro-entérologie ou Médecine générale), si elle a des medecins. */
+    private String pickAlternative(String text, String primary, List<DoctorInfo> doctors) {
+        List<String> candidates = new ArrayList<>(triage.rankSpecialties(text));
+        candidates.add(TriageEngine.GENERAL);
+        for (String candidate : candidates) {
+            if (SpecialtyMatcher.same(candidate, primary)) {
+                continue;
+            }
+            for (DoctorInfo d : doctors) {
+                if (SpecialtyMatcher.same(d.specialty(), candidate)) {
+                    return d.specialty();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Ajoute au texte la liste classee des medecins d'une specialite et leurs creneaux. Renvoie false s'il n'y en a pas. */
+    private boolean appendDoctors(StringBuilder reply, List<Suggestion> suggestions, String title, String specialty,
+                                  List<DoctorInfo> doctors, Map<Long, Long> counts, String authHeader, int maxDoctors) {
+        List<DoctorInfo> ranked = chatbot.rankDoctors(specialty, doctors, counts);
+        if (ranked.isEmpty()) {
+            return false;
+        }
+        reply.append("\n\n").append(title).append(" — ").append(specialty).append(" :");
+        for (int i = 0; i < ranked.size(); i++) {
+            reply.append("\n").append(Chatbot.doctorLine(i + 1, ranked.get(i), counts));
+        }
+        suggestions.addAll(findSuggestions(ranked, authHeader, maxDoctors));
+        return true;
     }
 
     private Optional<TriageResult> askAi(String patientMessage, List<String> allowedSpecialties) {
@@ -142,15 +185,12 @@ public class AssistantEngine {
                 """.formatted(String.join(", ", allowedSpecialties));
     }
 
-    private List<Suggestion> findSuggestions(String specialty, List<DoctorInfo> doctors, String authHeader) {
+    private List<Suggestion> findSuggestions(List<DoctorInfo> rankedDoctors, String authHeader, int maxDoctors) {
         List<Suggestion> suggestions = new ArrayList<>();
         int doctorCount = 0;
-        for (DoctorInfo doctor : doctors) {
-            if (doctorCount >= MAX_DOCTORS) {
+        for (DoctorInfo doctor : rankedDoctors) {
+            if (doctorCount >= maxDoctors) {
                 break;
-            }
-            if (!SpecialtyMatcher.same(doctor.specialty(), specialty)) {
-                continue;
             }
             List<SlotInfo> slots;
             try {

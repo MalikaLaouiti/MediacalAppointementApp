@@ -61,7 +61,8 @@ public class TriageEngine {
                 "headache", "dizzy"));
         SPECIALTY_KEYWORDS.put("Gastro-entérologie", List.of(
                 "ventre", "estomac", "nausee", "diarrhee", "constipation", "digestion", "reflux", "brulure d estomac",
-                "stomach", "abdominal"));
+                "vomi", "vomis", "gastr", "intestin", "ballonnement", "colique", "foie", "colon", "hemorroide",
+                "indigestion", "stomach", "abdominal", "vomit", "nausea"));
         SPECIALTY_KEYWORDS.put("Pneumologie", List.of(
                 "toux", "asthme", "bronch", "poumon", "respiration", "cough", "lung"));
         SPECIALTY_KEYWORDS.put("Orthopédie", List.of(
@@ -125,6 +126,23 @@ public class TriageEngine {
         List<String> all = new ArrayList<>(SPECIALTY_KEYWORDS.keySet());
         all.add(GENERAL);
         return all;
+    }
+
+    /**
+     * Specialites plausibles pour un message, de la plus probable a la moins probable
+     * (uniquement celles qui ont au moins un mot-cle). Sert a proposer une alternative.
+     */
+    public List<String> rankSpecialties(String message) {
+        String text = pad(normalize(message));
+        if (matchesAny(text, CHILD_KEYWORDS)) {
+            return List.of("Pédiatrie");
+        }
+        return SPECIALTY_KEYWORDS.entrySet().stream()
+                .map(e -> Map.entry(e.getKey(), (int) e.getValue().stream().filter(k -> text.contains(" " + k)).count()))
+                .filter(e -> e.getValue() > 0)
+                .sorted((a, b) -> b.getValue() - a.getValue())
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     private String detectSpecialty(String text) {

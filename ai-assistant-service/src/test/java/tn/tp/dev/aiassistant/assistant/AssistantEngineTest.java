@@ -444,4 +444,17 @@ class AssistantEngineTest {
         assertNotNull(r.reply());
         assertEquals("LOCAL", r.source());
     }
+
+    @Test
+    void vomitingSuggestsGastroWithGeneralMedicineAsAlternative() {
+        directory.doctors.add(new DoctorInfo(6L, "Dr. Gastro Nour", "Gastro-entérologie"));
+        directory.doctors.add(new DoctorInfo(5L, "Dr. Généraliste", "Medecine generale"));
+        directory.slots.put(6L, List.of(new SlotInfo(61L, 6L, "2026-12-05T08:00:00", false)));
+        directory.slots.put(5L, List.of(new SlotInfo(51L, 5L, "2026-12-05T09:00:00", false)));
+        ChatResponse r = engine(client()).chat("j'ai des vomissements depuis hier", JWT);
+        assertEquals("Gastro-entérologie", r.specialty());
+        assertTrue(r.reply().contains("Médecins conseillés — Gastro-entérologie"), r.reply());
+        assertTrue(r.reply().contains("Autre option — Medecine generale"), r.reply());
+        assertEquals(List.of(6L, 5L), r.suggestions().stream().map(Suggestion::doctorId).toList());
+    }
 }
