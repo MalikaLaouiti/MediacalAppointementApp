@@ -584,10 +584,12 @@ async function showManageDoctors() {
                     <div class="doctor-avatar" style="background:${AVATAR_COLORS[d.id % AVATAR_COLORS.length]}">${esc(d.name.replace('Dr. ', '').charAt(0))}</div>
                     <div><h3>${esc(d.name)}</h3><span class="badge spec">${esc(d.specialty)}</span></div>
                     <div class="actions">
+                        <button class="btn small ghost" onclick="toggleAdminEdit(${d.id})">${ic('edit')}Détails</button>
                         <button class="btn small ghost" onclick="toggleAdminSlots(${d.id})">${ic('calendar')}Créneaux</button>
                         <button class="btn small danger" onclick="deleteDoctor(${d.id})">${ic('trash')}Supprimer</button>
                     </div>
                 </div>
+                <div class="panel" id="admin-edit-${d.id}" hidden></div>
                 <div class="panel" id="admin-slots-${d.id}" hidden></div>
             </div>`).join('')}`;
 }
@@ -617,6 +619,54 @@ async function deleteDoctor(id) {
     try {
         await api('/doctor-service/doctors/' + id, { method: 'DELETE' });
         toast('Médecin supprimé', 'success');
+        showManageDoctors();
+    } catch (e) {
+        toast(e.message, 'error');
+    }
+}
+
+// Fiche detaillee d'un medecin : consultation + modification (PUT)
+function toggleAdminEdit(doctorId) {
+    const panel = $('admin-edit-' + doctorId);
+    if (!panel.hidden) {
+        panel.hidden = true;
+        return;
+    }
+    const d = adminDoctors.find(x => x.id === doctorId);
+    const field = (id, label, value, type = 'text') =>
+        `<div><label>${label}</label><input id="edit-${id}-${doctorId}" type="${type}" value="${esc(value)}"></div>`;
+    panel.innerHTML = `
+        <h3>Détails du médecin</h3>
+        <div class="form-grid">
+            ${field('name', 'Nom', d.name)}
+            ${field('specialty', 'Spécialité', d.specialty)}
+            ${field('phone', 'Téléphone', d.phone)}
+            ${field('address', 'Adresse', d.address)}
+            ${field('years', 'Expérience (ans)', d.experienceYears ?? 0, 'number')}
+            ${field('fee', 'Tarif (TND)', d.consultationFee ?? 0, 'number')}
+        </div>
+        <label>Biographie</label>
+        <textarea id="edit-bio-${doctorId}" rows="3">${esc(d.bio)}</textarea>
+        <div class="modal-actions">
+            <button class="btn ghost small" onclick="toggleAdminEdit(${doctorId})">Fermer</button>
+            <button class="btn small" onclick="saveDoctor(${doctorId})">Enregistrer</button>
+        </div>`;
+    panel.hidden = false;
+}
+
+async function saveDoctor(id) {
+    const v = k => $(`edit-${k}-${id}`).value.trim();
+    const body = {
+        name: v('name'), specialty: v('specialty'), phone: v('phone'), address: v('address'), bio: v('bio'),
+        experienceYears: Number(v('years')) || 0, consultationFee: Number(v('fee')) || 0
+    };
+    if (!body.name || !body.specialty) {
+        toast('Nom et spécialité obligatoires', 'error');
+        return;
+    }
+    try {
+        await api('/doctor-service/doctors/' + id, { method: 'PUT', body: JSON.stringify(body) });
+        toast('Médecin modifié', 'success');
         showManageDoctors();
     } catch (e) {
         toast(e.message, 'error');
@@ -867,6 +917,6 @@ try {
 // Les onclick="..." du HTML generé ont besoin de fonctions globales (le script est un module)
 Object.assign(window, {
     showAuthTab, doLogin, doRegister, logout, navigate, filterSpecialty, renderDoctorCards, loadSlots,
-    bookByRef, showDoctorDetail, renderDoctorList, renderDoctorCards, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, addSlots,
+    bookByRef, showDoctorDetail, renderDoctorList, renderDoctorCards, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, toggleAdminEdit, saveDoctor, addSlots,
     deleteSlot, toggleChat, quickChat, sendChat, bookFromChat, cancelFromChat
 });
