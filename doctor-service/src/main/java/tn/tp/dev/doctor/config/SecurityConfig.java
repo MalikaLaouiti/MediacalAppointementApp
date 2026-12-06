@@ -21,7 +21,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Ajouter / supprimer medecins et creneaux : ADMIN seulement
                         .requestMatchers(HttpMethod.POST, "/doctors/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/doctors/**").hasAnyRole("ADMIN", "DOCTOR")
+                        // uniquement la fiche /doctors/{id} ; PUT .../book et .../release (reservation) restent ouverts aux patients
+                        .requestMatchers(HttpMethod.PUT, "/doctors/*").hasAnyRole("ADMIN", "DOCTOR")
                         .requestMatchers(HttpMethod.DELETE, "/doctors/**").hasRole("ADMIN")
                         // Le reste (lecture, book, release) : tout utilisateur connecte
                         .anyRequest().authenticated())
