@@ -21,6 +21,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Ajouter / supprimer medecins et creneaux : ADMIN seulement
                         .requestMatchers(HttpMethod.POST, "/doctors/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/doctors/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/doctors/**").hasRole("ADMIN")
                         // Le reste (lecture, book, release) : tout utilisateur connecte
                         .anyRequest().authenticated())

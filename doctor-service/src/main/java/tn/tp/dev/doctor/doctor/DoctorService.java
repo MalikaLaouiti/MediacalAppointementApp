@@ -29,6 +29,19 @@ public class DoctorService {
     }
 
     public Doctor add(Doctor doctor) {
+        validate(doctor);
+        doctor.setId(null);
+        return doctorRepository.save(withoutNulls(doctor));
+    }
+
+    public Doctor update(Long id, Doctor doctor) {
+        getById(id);
+        validate(doctor);
+        doctor.setId(id);
+        return doctorRepository.save(withoutNulls(doctor));
+    }
+
+    private void validate(Doctor doctor) {
         if (doctor.getName() == null || doctor.getName().isBlank()
                 || doctor.getSpecialty() == null || doctor.getSpecialty().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nom et specialite obligatoires");
@@ -37,8 +50,6 @@ public class DoctorService {
                 || (doctor.getConsultationFee() != null && doctor.getConsultationFee().signum() < 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Experience et tarif doivent etre positifs");
         }
-        doctor.setId(null);
-        return doctorRepository.save(withoutNulls(doctor));
     }
 
     // Remplace les valeurs absentes par des valeurs par defaut : pas de NULL en base

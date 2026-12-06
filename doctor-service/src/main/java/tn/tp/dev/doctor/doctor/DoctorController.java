@@ -30,6 +30,12 @@ public class DoctorController {
         return doctorService.add(doctor);
     }
 
+    // ADMIN uniquement : modifier la fiche d'un medecin
+    @PutMapping("/{id}")
+    public Doctor updateDoctor(@PathVariable Long id, @RequestBody Doctor doctor) {
+        return doctorService.update(id, doctor);
+    }
+
     // ADMIN uniquement : supprimer un medecin et ses creneaux
     @DeleteMapping("/{id}")
     public void deleteDoctor(@PathVariable Long id) {
