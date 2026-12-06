@@ -133,7 +133,7 @@ main#view { max-width: 1100px; margin: 0 auto; padding: 28px 16px 120px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; align-items: center; }
 .filters input { max-width: 280px; }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
+.grid { align-items: start; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
 .doctor-card { display: flex; flex-direction: column; gap: 14px; }
 .doctor-card h3 { margin: 0 0 4px; }
 .doctor-head { display: flex; align-items: center; gap: 14px; }
