@@ -40,6 +40,12 @@ public class AppointmentController {
         return repository.findByPatientUsernameOrderByIdDesc(auth.getName());
     }
 
+    // DOCTOR uniquement (voir SecurityConfig) : les rendez-vous pris chez moi
+    @GetMapping("/doctor")
+    public List<Appointment> getDoctorAppointments(Authentication auth) {
+        return repository.findByDoctorIdOrderByIdDesc((Long) auth.getDetails());
+    }
+
     @GetMapping("/{id}")
     public Appointment getAppointmentById(@PathVariable Long id, Authentication auth) {
         Appointment appointment = repository.findById(id)

@@ -25,5 +25,9 @@ public class User {
 
     private String fullName;
 
-    private String role;       // ADMIN ou PATIENT
+    private String role;       // ADMIN, PATIENT ou DOCTOR
+
+    // Pour un compte DOCTOR : id de sa fiche dans doctor-service (0 = pas un medecin, jamais NULL)
+    @Column(columnDefinition = "BIGINT NOT NULL DEFAULT 0")
+    private Long doctorId = 0L;
 }

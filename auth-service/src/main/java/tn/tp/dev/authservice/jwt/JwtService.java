@@ -17,12 +17,13 @@ public class JwtService {
     private static final String SECRET = "Hk3Jd2X+1tK9R5aL6B2N8j4M7pQ1vYzT0wX9aPqR3sE=";
     private final SecretKey secretKey = Keys.hmacShaKeyFor(Base64.getDecoder().decode(SECRET));
 
-    public String generateToken(Long userId, String username, String role, String fullName) {
+    public String generateToken(Long userId, String username, String role, String fullName, Long doctorId) {
         return Jwts.builder()
                 .setSubject(username)
                 .claim("userId", userId)
                 .claim("role", role)
                 .claim("fullName", fullName)
+                .claim("doctorId", doctorId)
                 .setIssuedAt(new Date())
                 .setExpiration(new Date(System.currentTimeMillis() + 1000 * 60 * 60)) // 1h
                 .signWith(secretKey, SignatureAlgorithm.HS256)
