@@ -322,7 +322,7 @@ function renderDoctorCards() {
 // Etape 2 : fiche du medecin + creneaux libres (ou retour a la liste)
 function showDoctorDetail(doctorId) {
     const d = allDoctors.find(x => x.id === doctorId);
-    const row = (label, value) => value ? `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>` : '';
+    const row = (label, value) => `<div><dt>${label}</dt><dd>${value ? esc(value) : '<span class="muted">Non renseigné</span>'}</dd></div>`;
     $('view').innerHTML = `
         <button class="btn ghost small back" onclick="renderDoctorList()">${ic('arrow-left')}Retour à la liste des médecins</button>
         <div class="card doctor-detail">
@@ -330,12 +330,12 @@ function showDoctorDetail(doctorId) {
                 ${avatar(d)}
                 <div><h2>${esc(d.name)}</h2><span class="badge spec">${esc(d.specialty)}</span></div>
             </div>
-            ${d.bio ? `<p>${esc(d.bio)}</p>` : ''}
+            <p>${d.bio ? esc(d.bio) : '<span class="muted">Aucune présentation.</span>'}</p>
             <dl class="info">
                 ${row('Téléphone', d.phone)}
                 ${row('Adresse', d.address)}
-                ${d.experienceYears ? row('Expérience', d.experienceYears + ' ans') : ''}
-                ${Number(d.consultationFee) ? row('Tarif', d.consultationFee + ' TND') : ''}
+                ${row('Expérience', d.experienceYears ? d.experienceYears + ' ans' : '')}
+                ${row('Tarif', Number(d.consultationFee) ? d.consultationFee + ' TND' : '')}
             </dl>
         </div>
         <h3>Créneaux disponibles</h3>
