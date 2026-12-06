@@ -129,7 +129,7 @@ async function doLogin() {
             body: JSON.stringify({ username, password })
         });
         token = data.token;
-        user = { username: data.username, fullName: data.fullName, role: data.role };
+        user = { username: data.username, fullName: data.fullName, role: data.role, doctorId: data.doctorId || 0 };
         localStorage.setItem('medirdv', JSON.stringify({ token, user }));
         startApp();
     } catch (e) {
@@ -188,11 +188,14 @@ function startApp() {
     $('auth-screen').hidden = true;
     $('app-screen').hidden = false;
     $('user-name').textContent = user.fullName;
-    $('user-role').textContent = user.role === 'ADMIN' ? 'Administrateur' : 'Patient';
+    $('user-role').textContent = ({ ADMIN: 'Administrateur', DOCTOR: 'Médecin' })[user.role] || 'Patient';
     $('user-avatar').textContent = user.fullName.charAt(0).toUpperCase();
 
     // Le menu depend du role
-    const tabs = user.role === 'ADMIN'
+    const isDoctor = user.role === 'DOCTOR';
+    const tabs = isDoctor
+        ? [['appointments', 'Mes rendez-vous', 'calendar'], ['profile', 'Mon profil', 'edit']]
+        : user.role === 'ADMIN'
         ? [['dashboard', 'Tableau de bord', 'chart'], ['manage', 'Médecins', 'stethoscope'], ['appointments', 'Rendez-vous', 'calendar'],
            ['notifications', 'Notifications', 'bell'], ['audit', 'Journal Kafka', 'log']]
         : [['doctors', 'Médecins', 'stethoscope'], ['appointments', 'Mes rendez-vous', 'calendar'], ['notifications', 'Notifications', 'bell']];
@@ -202,6 +205,12 @@ function startApp() {
     ).join('');
 
     navigate(tabs[0][0]);
+
+    // Le chatbot et les notifications sont reserves aux patients et a l'admin
+    $('chat-fab').hidden = isDoctor;
+    if (isDoctor) {
+        return;
+    }
 
     // Message de bienvenue du chatbot
     addBotMessage('Bonjour ' + user.fullName.split(' ')[0] + ' ! Décrivez-moi vos symptômes ou demandez par exemple « liste des médecins » ou « mes rendez-vous ».');
@@ -226,7 +235,8 @@ function navigate(view) {
         notifications: showNotifications,
         dashboard: showDashboard,
         manage: showManageDoctors,
-        audit: showAudit
+        audit: showAudit,
+        profile: showMyProfile
     };
     pages[view]();
 }
@@ -405,13 +415,14 @@ function setApptFilter(k) { apptFilter = k; showAppointments(); }
 
 async function showAppointments() {
     const isAdmin = user.role === 'ADMIN';
+    const isDoctor = user.role === 'DOCTOR';
     let list;
     try {
-        list = await api(isAdmin ? '/appointment-service/appointments' : '/appointment-service/appointments/me');
+        list = await api('/appointment-service/appointments' + (isAdmin ? '' : isDoctor ? '/doctor' : '/me'));
     } catch (e) {
         return showError(e);
     }
-    const title = isAdmin ? 'Tous les rendez-vous' : 'Mes rendez-vous';
+    const title = isAdmin ? 'Tous les rendez-vous' : isDoctor ? 'Rendez-vous de mes patients' : 'Mes rendez-vous';
     if (list.length === 0) {
         $('view').innerHTML = `<div class="page-title"><h2>${title}</h2></div>` +
             emptyBox("Aucun rendez-vous pour l'instant.");
@@ -427,11 +438,11 @@ async function showAppointments() {
             ${shown.map(a => `
                 <div class="card row-card">
                     <div class="row-main">
-                        <b>${esc(a.doctorName)}</b>
+                        <b>${esc(isDoctor ? a.patientName : a.doctorName)}</b>
                         <small>${esc(formatFull(a.slotTime))}${isAdmin ? ' · Patient : ' + esc(a.patientName) : ''}</small>
                     </div>
                     <span class="badge ${a.status === 'CONFIRMED' ? 'ok' : 'off'}">${a.status === 'CONFIRMED' ? 'Confirmé' : 'Annulé'}</span>
-                    ${a.status === 'CONFIRMED' ? `<button class="btn small danger" onclick="cancelAppointment(${a.id})">${ic('x')}Annuler</button>` : ''}
+                    ${a.status === 'CONFIRMED' && !isDoctor ? `<button class="btn small danger" onclick="cancelAppointment(${a.id})">${ic('x')}Annuler</button>` : ''}
                 </div>`).join('')}
         </div>`;
 }
@@ -625,17 +636,12 @@ async function deleteDoctor(id) {
     }
 }
 
-// Fiche detaillee d'un medecin : consultation + modification (PUT)
-function toggleAdminEdit(doctorId) {
-    const panel = $('admin-edit-' + doctorId);
-    if (!panel.hidden) {
-        panel.hidden = true;
-        return;
-    }
-    const d = adminDoctors.find(x => x.id === doctorId);
-    const field = (id, label, value, type = 'text') =>
-        `<div><label>${label}</label><input id="edit-${id}-${doctorId}" type="${type}" value="${esc(value)}"></div>`;
-    panel.innerHTML = `
+// Formulaire de fiche medecin (admin ET medecin connecte)
+function doctorFormHtml(d, closable) {
+    const id = d.id;
+    const field = (key, label, value, type = 'text') =>
+        `<div><label>${label}</label><input id="edit-${key}-${id}" type="${type}" value="${esc(value)}"></div>`;
+    return `
         <h3>Détails du médecin</h3>
         <div class="form-grid">
             ${field('name', 'Nom', d.name)}
@@ -646,11 +652,59 @@ function toggleAdminEdit(doctorId) {
             ${field('fee', 'Tarif (TND)', d.consultationFee ?? 0, 'number')}
         </div>
         <label>Biographie</label>
-        <textarea id="edit-bio-${doctorId}" rows="3">${esc(d.bio)}</textarea>
+        <textarea id="edit-bio-${id}" rows="3">${esc(d.bio)}</textarea>
         <div class="modal-actions">
-            <button class="btn ghost small" onclick="toggleAdminEdit(${doctorId})">Fermer</button>
-            <button class="btn small" onclick="saveDoctor(${doctorId})">Enregistrer</button>
+            ${closable ? `<button class="btn ghost small" onclick="toggleAdminEdit(${id})">Fermer</button>` : ''}
+            <button class="btn small" onclick="saveDoctor(${id})">Enregistrer</button>
         </div>`;
+}
+
+// Admin : creer le compte de connexion du medecin
+function accountFormHtml(d) {
+    return `
+        <h3 style="margin-top:20px">Compte de connexion</h3>
+        <div class="form-grid">
+            <div><label>Identifiant</label><input id="acc-username-${d.id}" placeholder="dr.nom"></div>
+            <div><label>Email</label><input id="acc-email-${d.id}" type="email" placeholder="dr.nom@clinique.tn"></div>
+            <div><label>Mot de passe</label><input id="acc-password-${d.id}" type="password" placeholder="4 caractères minimum"></div>
+        </div>
+        <div class="modal-actions"><button class="btn small" onclick="createDoctorAccount(${d.id})">Créer le compte</button></div>`;
+}
+
+async function createDoctorAccount(id) {
+    const v = k => $(`acc-${k}-${id}`).value.trim();
+    const d = adminDoctors.find(x => x.id === id);
+    try {
+        await api('/auth-service/auth/doctors', {
+            method: 'POST',
+            body: JSON.stringify({ doctorId: id, fullName: d.name, username: v('username'), email: v('email'), password: $(`acc-password-${id}`).value })
+        });
+        toast('Compte créé pour ' + d.name, 'success');
+        ['username', 'email', 'password'].forEach(k => { $(`acc-${k}-${id}`).value = ''; });
+    } catch (e) {
+        toast(e.message, 'error');
+    }
+}
+
+// Medecin connecte : son propre profil
+async function showMyProfile() {
+    try {
+        const d = await api('/doctor-service/doctors/' + user.doctorId);
+        $('view').innerHTML = `<div class="page-title"><h2>Mon profil</h2></div><div class="card">${doctorFormHtml(d, false)}</div>`;
+    } catch (e) {
+        showError(e);
+    }
+}
+
+// Fiche detaillee d'un medecin : consultation + modification (PUT)
+function toggleAdminEdit(doctorId) {
+    const panel = $('admin-edit-' + doctorId);
+    if (!panel.hidden) {
+        panel.hidden = true;
+        return;
+    }
+    const d = adminDoctors.find(x => x.id === doctorId);
+    panel.innerHTML = doctorFormHtml(d, true) + accountFormHtml(d);
     panel.hidden = false;
 }
 
@@ -666,8 +720,8 @@ async function saveDoctor(id) {
     }
     try {
         await api('/doctor-service/doctors/' + id, { method: 'PUT', body: JSON.stringify(body) });
-        toast('Médecin modifié', 'success');
-        showManageDoctors();
+        toast(currentView === 'profile' ? 'Profil mis à jour' : 'Médecin modifié', 'success');
+        currentView === 'profile' ? showMyProfile() : showManageDoctors();
     } catch (e) {
         toast(e.message, 'error');
     }
@@ -917,6 +971,6 @@ try {
 // Les onclick="..." du HTML generé ont besoin de fonctions globales (le script est un module)
 Object.assign(window, {
     showAuthTab, doLogin, doRegister, logout, navigate, filterSpecialty, renderDoctorCards, loadSlots,
-    bookByRef, showDoctorDetail, renderDoctorList, renderDoctorCards, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, toggleAdminEdit, saveDoctor, addSlots,
+    bookByRef, showDoctorDetail, renderDoctorList, renderDoctorCards, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, toggleAdminEdit, saveDoctor, createDoctorAccount, addSlots,
     deleteSlot, toggleChat, quickChat, sendChat, bookFromChat, cancelFromChat
 });
