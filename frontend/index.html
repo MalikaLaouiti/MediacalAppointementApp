@@ -48,11 +48,16 @@
         <!-- Connexion -->
         <div id="login-form">
             <label>Nom d'utilisateur ou email</label>
-            <input id="login-username" type="text" placeholder="patient" autocomplete="username">
+            <input id="login-username" type="text" autofocus placeholder="patient" autocomplete="username">
             <label>Mot de passe</label>
             <input id="login-password" type="password" placeholder="Votre mot de passe" autocomplete="current-password">
             <button class="btn full" onclick="doLogin()">Se connecter</button>
-            <p class="hint">Comptes de démonstration : <b>patient</b> / <b>1234</b> &nbsp;·&nbsp; <b>admin</b> / <b>1234</b> &nbsp;·&nbsp; <b>dr.ahmed</b> / <b>1234</b></p>
+            <p class="hint">Connexion rapide (démo) :</p>
+            <div class="demo-row">
+                <button class="chip" onclick="demoLogin('patient')">Patient</button>
+                <button class="chip" onclick="demoLogin('dr.ahmed')">Médecin</button>
+                <button class="chip" onclick="demoLogin('admin')">Admin</button>
+            </div>
         </div>
 
         <!-- Inscription -->

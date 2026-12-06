@@ -58,10 +58,15 @@ function confirmModal(title, message) {
         $('modal-title').textContent = title;
         $('modal-text').innerHTML = message;
         $('modal').hidden = false;
+        $('modal-ok').focus();
         const close = result => {
             $('modal').hidden = true;
+            document.removeEventListener('keydown', onKey);
             resolve(result);
         };
+        // clavier : Entrée = confirmer, Échap = annuler
+        const onKey = e => { if (e.key === 'Escape') close(false); };
+        document.addEventListener('keydown', onKey);
         $('modal-ok').onclick = () => close(true);
         $('modal-cancel').onclick = () => close(false);
     });
@@ -135,6 +140,13 @@ async function doLogin() {
     } catch (e) {
         toast(e.message, 'error');
     }
+}
+
+// Comptes de démonstration : un clic = connecté
+function demoLogin(username) {
+    $('login-username').value = username;
+    $('login-password').value = '1234';
+    doLogin();
 }
 
 async function doRegister() {
@@ -250,19 +262,200 @@ function emptyBox(text) {
 }
 
 // =====================================================================
+//  CALENDRIER DE CRENEAUX (patient : choisir un creneau / admin : gerer)
+//  Un meme composant : mois a gauche, heures du jour selectionne a droite.
+// =====================================================================
+const cals = {};                       // etat par calendrier (cle = id de l'element HTML)
+const HOURS = [8, 9, 10, 11, 14, 15, 16, 17];
+
+function ymd(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+// "Aujourd'hui", "Demain" ou "lundi 07 décembre"
+function dayTitle(iso) {
+    const key = iso.substring(0, 10);
+    if (key === ymd(new Date())) return "Aujourd'hui";
+    if (key === ymd(new Date(Date.now() + 864e5))) return 'Demain';
+    return formatDay(iso);
+}
+
+// mode : 'book' (patient, creneaux libres) ou 'manage' (admin, tous les creneaux)
+function calStart(id, mode, doctor, slots) {
+    const prev = cals[id];
+    const byDay = {};
+    slots.forEach(s => (byDay[s.dateTime.substring(0, 10)] ||= []).push(s));
+    Object.values(byDay).forEach(l => l.sort((a, b) => a.dateTime.localeCompare(b.dateTime)));
+    let selected = prev && prev.selected;
+    if (mode === 'book') {
+        // on se place directement sur le premier jour libre : zero clic pour voir les heures
+        if (!selected || !byDay[selected]) selected = Object.keys(byDay).sort()[0];
+    } else if (!selected) {
+        selected = ymd(new Date(Date.now() + 864e5));
+    }
+    const month = prev && prev.month && prev.selected === selected ? prev.month : new Date(selected + 'T00:00');
+    month.setDate(1);
+    cals[id] = { mode, doctor, byDay, selected, month };
+    calRender(id);
+}
+
+function calRender(id) {
+    const c = cals[id];
+    const box = $(id);
+    if (!box) return;
+    if (c.mode === 'book' && !c.selected) {
+        box.innerHTML = '<p class="muted">Aucun créneau libre pour le moment. Choisissez un autre médecin.</p>';
+        return;
+    }
+    const y = c.month.getFullYear(), m = c.month.getMonth(), today = ymd(new Date());
+    let cells = '<i></i>'.repeat((new Date(y, m, 1).getDay() + 6) % 7);
+    for (let d = 1, last = new Date(y, m + 1, 0).getDate(); d <= last; d++) {
+        const key = ymd(new Date(y, m, d));
+        const n = (c.byDay[key] || []).length;
+        const off = c.mode === 'book' ? n === 0 : key < today;
+        cells += `<button class="cal-day${key === c.selected ? ' sel' : ''}${key === today ? ' today' : ''}${n ? ' has' : ''}"
+            ${off ? 'disabled' : ''} onclick="calPick('${id}','${key}')">${d}${n ? `<em>${n}</em>` : ''}</button>`;
+    }
+    const monthName = c.month.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    const canGoBack = new Date(y, m, 1) > new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+
+    box.innerHTML = `
+        <div class="cal-wrap">
+            <div class="cal card">
+                <div class="cal-head">
+                    <button class="btn ghost small" ${canGoBack ? '' : 'disabled'} onclick="calNav('${id}',-1)" aria-label="Mois précédent">‹</button>
+                    <b>${esc(monthName)}</b>
+                    <button class="btn ghost small" onclick="calNav('${id}',1)" aria-label="Mois suivant">›</button>
+                </div>
+                <div class="cal-grid">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="cal-dow">${x}</span>`).join('')}${cells}</div>
+            </div>
+            <div class="cal-side card">${c.mode === 'book' ? calBookSide(c) : calManageSide(id, c)}</div>
+        </div>`;
+}
+
+function calBookSide(c) {
+    const list = c.byDay[c.selected] || [];
+    if (list.length === 0) return '<p class="muted">Aucun créneau libre ce jour-là.</p>';
+    return `<h3>${esc(dayTitle(list[0].dateTime))}</h3>
+        <p class="muted" style="margin-top:-6px">${list.length} créneau(x) libre(s) · cliquez sur une heure pour réserver</p>
+        <div class="slot-list big">${list.map(s =>
+            `<button class="slot" onclick="bookByRef(${keep({ doctorId: c.doctor.id, slotId: s.id, doctorName: c.doctor.name, dateTime: s.dateTime })})">${formatTime(s.dateTime)}</button>`
+        ).join('')}</div>`;
+}
+
+function calManageSide(id, c) {
+    const list = c.byDay[c.selected] || [];
+    const past = c.selected < ymd(new Date());
+    const chips = HOURS.map(h => {
+        const s = list.find(x => Number(x.dateTime.substring(11, 13)) === h);
+        const state = s ? (s.booked ? 'booked' : 'on') : '';
+        const title = s ? (s.booked ? 'Réservé' : 'Cliquer pour supprimer') : 'Cliquer pour ajouter';
+        return `<button class="slot ${state}" ${past || (s && s.booked) ? 'disabled' : ''} title="${title}" onclick="calToggle('${id}',${h})">${h}h00</button>`;
+    }).join('');
+    const d = new Date(c.selected + 'T00:00');
+    return `<h3>${esc(dayTitle(c.selected + 'T00:00'))}</h3>
+        <p class="muted" style="margin-top:-6px">Cliquez sur une heure pour l'ajouter (vert) ou la retirer. Réservé = grisé.</p>
+        <div class="slot-list big">${chips}</div>
+        <div class="presets">
+            <button class="btn ghost small" ${past ? 'disabled' : ''} onclick="calPreset('${id}',[8,9,10,11])">Matin</button>
+            <button class="btn ghost small" ${past ? 'disabled' : ''} onclick="calPreset('${id}',[14,15,16,17])">Après-midi</button>
+            <button class="btn ghost small" ${past ? 'disabled' : ''} onclick="calPreset('${id}',HOURS)">Journée</button>
+            <button class="btn ghost small" ${past || list.length === 0 ? 'disabled' : ''} onclick="calCopyWeek('${id}')">${ic('calendar')}Copier sur lun–ven</button>
+        </div>`;
+}
+
+function calPick(id, key) {
+    cals[id].selected = key;
+    calRender(id);
+}
+
+function calNav(id, delta) {
+    const c = cals[id];
+    c.month = new Date(c.month.getFullYear(), c.month.getMonth() + delta, 1);
+    calRender(id);
+}
+
+async function calReload(id) {
+    const c = cals[id];
+    try {
+        calStart(id, c.mode, c.doctor, await api(`/doctor-service/doctors/${c.doctor.id}/slots`));
+    } catch (e) {
+        toast(e.message, 'error');
+    }
+}
+
+// Cree les creneaux manquants (le 409 « deja existant » est ignore)
+async function calCreate(c, key, hours) {
+    await Promise.allSettled(hours.map(h => api(`/doctor-service/doctors/${c.doctor.id}/slots`, {
+        method: 'POST', body: JSON.stringify({ dateTime: key + 'T' + String(h).padStart(2, '0') + ':00:00' })
+    })));
+}
+
+async function calToggle(id, hour) {
+    const c = cals[id];
+    const slot = (c.byDay[c.selected] || []).find(x => Number(x.dateTime.substring(11, 13)) === hour);
+    try {
+        if (slot) {
+            await api(`/doctor-service/doctors/${c.doctor.id}/slots/${slot.id}`, { method: 'DELETE' });
+        } else {
+            await api(`/doctor-service/doctors/${c.doctor.id}/slots`, {
+                method: 'POST', body: JSON.stringify({ dateTime: c.selected + 'T' + String(hour).padStart(2, '0') + ':00:00' })
+            });
+        }
+    } catch (e) {
+        toast(e.message, 'error');
+    }
+    calReload(id);
+}
+
+async function calPreset(id, hours) {
+    const c = cals[id];
+    await calCreate(c, c.selected, hours);
+    toast('Créneaux ajoutés', 'success');
+    calReload(id);
+}
+
+// Recopie les heures du jour selectionne sur lundi-vendredi de la meme semaine
+async function calCopyWeek(id) {
+    const c = cals[id];
+    const hours = (c.byDay[c.selected] || []).map(s => Number(s.dateTime.substring(11, 13)));
+    const day = new Date(c.selected + 'T00:00');
+    const monday = new Date(day.getFullYear(), day.getMonth(), day.getDate() - ((day.getDay() + 6) % 7));
+    const today = ymd(new Date());
+    for (let i = 0; i < 5; i++) {
+        const key = ymd(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+        if (key >= today) await calCreate(c, key, hours);
+    }
+    toast('Horaires copiés sur la semaine', 'success');
+    calReload(id);
+}
+
+// =====================================================================
 //  PATIENT : LISTE DES MEDECINS + RESERVATION
 // =====================================================================
 let allDoctors = [];
 let adminDoctors = [];
 let selectedSpecialty = '';
 let specialtiesList = [];
-
+let nextSlots = {};          // doctorId -> 3 prochains creneaux libres
 let doctorSearch = '';
 
-// Etape 1 : liste des medecins (on garde recherche et filtre quand on revient du detail)
+// Charge les prochains creneaux de chaque medecin (pour reserver depuis la carte, sans ouvrir la fiche)
+async function loadNextSlots() {
+    const now = new Date();
+    await Promise.all(allDoctors.map(d =>
+        api(`/doctor-service/doctors/${d.id}/slots?availableOnly=true`)
+            .then(l => { nextSlots[d.id] = l.filter(s => new Date(s.dateTime) > now).sort((a, b) => a.dateTime.localeCompare(b.dateTime)).slice(0, 3); })
+            .catch(() => { nextSlots[d.id] = []; })));
+    // medecins disponibles le plus tot en premier
+    allDoctors.sort((a, b) => (nextSlots[a.id][0]?.dateTime || '9').localeCompare(nextSlots[b.id][0]?.dateTime || '9'));
+}
+
+// Etape 1 : liste des medecins avec leurs prochains creneaux
 async function showDoctors() {
     try {
         allDoctors = await api('/doctor-service/doctors');
+        await loadNextSlots();
     } catch (e) {
         return showError(e);
     }
@@ -274,9 +467,9 @@ async function showDoctors() {
 
 function renderDoctorList() {
     $('view').innerHTML = `
-        <div class="page-title"><h2>Trouvez votre médecin</h2></div>
+        <div class="page-title"><h2>Trouvez votre médecin</h2><span class="muted">Réservez en 2 clics depuis un créneau</span></div>
         <div class="filters">
-            <input id="doctor-search" placeholder="Rechercher un médecin…" value="${esc(doctorSearch)}" oninput="renderDoctorCards()">
+            <input id="doctor-search" type="search" placeholder="Rechercher un médecin ou une spécialité…" value="${esc(doctorSearch)}" oninput="renderDoctorCards()">
             <button class="chip ${selectedSpecialty ? '' : 'active'}" onclick="filterSpecialty(-1, this)">Toutes</button>
             ${specialtiesList.map((s, i) => `<button class="chip ${s === selectedSpecialty ? 'active' : ''}" onclick="filterSpecialty(${i}, this)">${esc(s)}</button>`).join('')}
         </div>
@@ -296,35 +489,47 @@ function avatar(d) {
 }
 
 function renderDoctorCards() {
+    if (!$('doctor-grid')) return;
     doctorSearch = $('doctor-search').value;
     const search = doctorSearch.toLowerCase();
     const list = allDoctors.filter(d =>
         (!selectedSpecialty || d.specialty === selectedSpecialty) &&
-        d.name.toLowerCase().includes(search));
+        (d.name + ' ' + d.specialty).toLowerCase().includes(search));
 
     if (list.length === 0) {
         $('doctor-grid').innerHTML = '<p class="muted">Aucun médecin trouvé.</p>';
         return;
     }
-    $('doctor-grid').innerHTML = list.map(d => `
+    $('doctor-grid').innerHTML = list.map(d => {
+        const next = nextSlots[d.id] || [];
+        return `
         <div class="card doctor-card">
-            <div class="doctor-head">
+            <div class="doctor-head clickable" onclick="showDoctorDetail(${d.id})">
                 ${avatar(d)}
                 <div>
                     <h3>${esc(d.name)}</h3>
                     <span class="badge spec">${esc(d.specialty)}</span>
+                    ${Number(d.consultationFee) ? `<small> · ${esc(d.consultationFee)} TND</small>` : ''}
                 </div>
             </div>
-            <button class="btn" onclick="showDoctorDetail(${d.id})">Choisir ce médecin</button>
-        </div>`).join('');
+            ${next.length === 0 ? '<small>Aucun créneau libre</small>' : `
+            <div class="next-label">Prochains créneaux</div>
+            <div class="slot-list">${next.map(s => `
+                <button class="slot" title="Réserver ce créneau"
+                    onclick="bookByRef(${keep({ doctorId: d.id, slotId: s.id, doctorName: d.name, dateTime: s.dateTime })})">
+                    <small>${esc(new Date(s.dateTime).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }))}</small> ${formatTime(s.dateTime)}
+                </button>`).join('')}</div>`}
+            <button class="btn ghost small" onclick="showDoctorDetail(${d.id})">${ic('calendar')}Voir le calendrier</button>
+        </div>`;
+    }).join('');
 }
 
-// Etape 2 : fiche du medecin + creneaux libres (ou retour a la liste)
+// Etape 2 : fiche du medecin + calendrier des creneaux libres
 function showDoctorDetail(doctorId) {
     const d = allDoctors.find(x => x.id === doctorId);
     const row = (label, value) => `<div><dt>${label}</dt><dd>${value ? esc(value) : '<span class="muted">Non renseigné</span>'}</dd></div>`;
     $('view').innerHTML = `
-        <button class="btn ghost small back" onclick="renderDoctorList()">${ic('arrow-left')}Retour à la liste des médecins</button>
+        <button class="btn ghost small back" onclick="renderDoctorList()">${ic('arrow-left')}Retour aux médecins</button>
         <div class="card doctor-detail">
             <div class="doctor-head">
                 ${avatar(d)}
@@ -338,36 +543,26 @@ function showDoctorDetail(doctorId) {
                 ${row('Tarif', Number(d.consultationFee) ? d.consultationFee + ' TND' : '')}
             </dl>
         </div>
-        <h3>Créneaux disponibles</h3>
+        <h3>Choisissez un créneau</h3>
         <div id="slots-${d.id}"><p class="muted">Chargement…</p></div>`;
+    delete cals['slots-' + d.id];
     loadSlots(doctorId);
 }
 
-// Charge les creneaux libres d'un medecin et les regroupe par jour
+// Charge les creneaux libres d'un medecin et les affiche dans le calendrier
 async function loadSlots(doctorId) {
-    const box = $('slots-' + doctorId);
-    if (!box) {
+    const id = 'slots-' + doctorId;
+    if (!$(id)) {
         return;
     }
     try {
-        const slots = await api(`/doctor-service/doctors/${doctorId}/slots?availableOnly=true`);
         const doctor = allDoctors.find(d => d.id === doctorId);
-        if (slots.length === 0) {
-            box.innerHTML = '<p class="muted">Aucun créneau libre pour le moment. Choisissez un autre médecin.</p>';
-            return;
-        }
-        const byDay = {};
-        slots.forEach(s => {
-            const day = formatDay(s.dateTime);
-            (byDay[day] = byDay[day] || []).push(s);
-        });
-        box.innerHTML = Object.keys(byDay).map(day => `
-            <div class="day-label">${esc(day)}</div>
-            <div class="slot-list">
-                ${byDay[day].map(s => `<button class="slot" onclick="bookByRef(${keep({ doctorId, slotId: s.id, doctorName: doctor.name, dateTime: s.dateTime })})">${formatTime(s.dateTime)}</button>`).join('')}
-            </div>`).join('');
+        const now = new Date();
+        const slots = (await api(`/doctor-service/doctors/${doctorId}/slots?availableOnly=true`))
+            .filter(s => new Date(s.dateTime) > now);
+        calStart(id, 'book', doctor, slots);
     } catch (e) {
-        box.innerHTML = `<p class="muted">${esc(e.message)}</p>`;
+        $(id).innerHTML = `<p class="muted">${esc(e.message)}</p>`;
     }
 }
 
@@ -389,9 +584,8 @@ async function bookSlot(doctorId, slotId, doctorName, dateTime) {
             body: JSON.stringify({ doctorId, slotId, patientName: user.fullName })
         });
         toast(' Rendez-vous confirmé avec ' + doctorName, 'success');
-        // on rafraichit la page courante
         if (currentView === 'doctors') {
-            loadSlots(doctorId);
+            if ($('slots-' + doctorId)) { loadSlots(doctorId); } else { loadNextSlots().then(renderDoctorCards); }
         } else if (currentView === 'appointments') {
             showAppointments();
         }
@@ -410,41 +604,58 @@ async function bookSlot(doctorId, slotId, doctorName, dateTime) {
 // =====================================================================
 //  RENDEZ-VOUS (patient : les siens / admin : tous)
 // =====================================================================
-let apptFilter = 'ALL';
+let apptFilter = 'UPCOMING';
 function setApptFilter(k) { apptFilter = k; showAppointments(); }
 
 async function showAppointments() {
     const isAdmin = user.role === 'ADMIN';
     const isDoctor = user.role === 'DOCTOR';
+    const isPatient = !isAdmin && !isDoctor;
     let list;
     try {
         list = await api('/appointment-service/appointments' + (isAdmin ? '' : isDoctor ? '/doctor' : '/me'));
     } catch (e) {
         return showError(e);
     }
-    const title = isAdmin ? 'Tous les rendez-vous' : isDoctor ? 'Rendez-vous de mes patients' : 'Mes rendez-vous';
+    const title = isAdmin ? 'Tous les rendez-vous' : isDoctor ? 'Agenda de mes patients' : 'Mes rendez-vous';
+    const newBtn = isPatient ? `<button class="btn" onclick="navigate('doctors')">${ic('plus')}Nouveau rendez-vous</button>` : '';
     if (list.length === 0) {
-        $('view').innerHTML = `<div class="page-title"><h2>${title}</h2></div>` +
-            emptyBox("Aucun rendez-vous pour l'instant.");
+        $('view').innerHTML = `<div class="page-title"><h2>${title}</h2>${newBtn}</div>` + emptyBox("Aucun rendez-vous pour l'instant.");
         return;
     }
-    const shown = list.filter(a => apptFilter === 'ALL' || a.status === apptFilter);
-    const chips = [['ALL', 'Tous'], ['CONFIRMED', 'Confirmés'], ['CANCELLED', 'Annulés']].map(([k, l]) =>
-        `<button class="chip ${apptFilter === k ? 'active' : ''}" onclick="setApptFilter('${k}')">${l}</button>`).join('');
-    $('view').innerHTML = `
-        <div class="page-title"><h2>${title}</h2><span class="muted">${shown.length} rendez-vous</span></div>
-        <div class="filters">${chips}</div>
-        <div class="list">
-            ${shown.map(a => `
-                <div class="card row-card">
-                    <div class="row-main">
-                        <b>${esc(isDoctor ? a.patientName : a.doctorName)}</b>
-                        <small>${esc(formatFull(a.slotTime))}${isAdmin ? ' · Patient : ' + esc(a.patientName) : ''}</small>
-                    </div>
-                    <span class="badge ${a.status === 'CONFIRMED' ? 'ok' : 'off'}">${a.status === 'CONFIRMED' ? 'Confirmé' : 'Annulé'}</span>
-                    ${a.status === 'CONFIRMED' && !isDoctor ? `<button class="btn small danger" onclick="cancelAppointment(${a.id})">${ic('x')}Annuler</button>` : ''}
-                </div>`).join('')}
+    const now = new Date();
+    const upcoming = a => a.status === 'CONFIRMED' && new Date(a.slotTime) >= now;
+    const tests = {
+        UPCOMING: upcoming,
+        PAST: a => a.status === 'CONFIRMED' && !upcoming(a),
+        CANCELLED: a => a.status !== 'CONFIRMED',
+        ALL: () => true
+    };
+    const chips = [['UPCOMING', 'À venir'], ['PAST', 'Passés'], ['CANCELLED', 'Annulés'], ['ALL', 'Tous']].map(([k, l]) =>
+        `<button class="chip ${apptFilter === k ? 'active' : ''}" onclick="setApptFilter('${k}')">${l} <small>${list.filter(tests[k]).length}</small></button>`).join('');
+
+    const shown = list.filter(tests[apptFilter]).sort((a, b) =>
+        apptFilter === 'UPCOMING' ? a.slotTime.localeCompare(b.slotTime) : b.slotTime.localeCompare(a.slotTime));
+    const byDay = {};
+    shown.forEach(a => (byDay[a.slotTime.substring(0, 10)] ||= []).push(a));
+
+    const row = a => `
+        <div class="card row-card">
+            <div class="time">${formatTime(a.slotTime)}</div>
+            <div class="row-main">
+                <b>${esc(isDoctor ? a.patientName : a.doctorName)}</b>
+                <small>${isAdmin ? 'Patient : ' + esc(a.patientName) : '&nbsp;'}</small>
+            </div>
+            <span class="badge ${a.status === 'CONFIRMED' ? 'ok' : 'off'}">${a.status === 'CONFIRMED' ? 'Confirmé' : 'Annulé'}</span>
+            ${upcoming(a) && !isDoctor ? `<button class="btn small danger" onclick="cancelAppointment(${a.id})">${ic('x')}Annuler</button>` : ''}
         </div>`;
+
+    $('view').innerHTML = `
+        <div class="page-title"><h2>${title}</h2>${newBtn}</div>
+        <div class="filters">${chips}</div>
+        ${shown.length === 0 ? emptyBox('Rien à afficher dans cette catégorie.') : Object.keys(byDay).map(day => `
+            <div class="day-label">${esc(dayTitle(day + 'T00:00'))}</div>
+            <div class="list">${byDay[day].map(row).join('')}</div>`).join('')}`;
 }
 
 async function cancelAppointment(id) {
@@ -737,68 +948,14 @@ async function toggleAdminSlots(doctorId) {
     renderAdminSlots(doctorId);
 }
 
+// (les creneaux de l'admin utilisent le calendrier : voir calStart / calManageSide)
 async function renderAdminSlots(doctorId) {
-    const panel = $('admin-slots-' + doctorId);
-    let slots;
+    const id = 'admin-slots-' + doctorId;
+    const doctor = adminDoctors.find(d => d.id === doctorId);
     try {
-        slots = await api(`/doctor-service/doctors/${doctorId}/slots`);
+        calStart(id, 'manage', doctor, await api(`/doctor-service/doctors/${doctorId}/slots`));
     } catch (e) {
-        panel.innerHTML = esc(e.message);
-        return;
-    }
-    const upcoming = slots.filter(s => new Date(s.dateTime) > new Date());
-    const tomorrow = new Date(Date.now() + 86400000).toISOString().substring(0, 10);
-
-    panel.innerHTML = `
-        <h3>Ajouter des créneaux</h3>
-        <label>Date</label>
-        <input type="date" id="slot-date-${doctorId}" value="${tomorrow}" style="max-width:220px">
-        <label>Heures</label>
-        <div class="hours" id="slot-hours-${doctorId}">
-            ${[8, 9, 10, 11, 14, 15, 16, 17].map(h => `<label><input type="checkbox" value="${h}"> ${h}h00</label>`).join('')}
-        </div>
-        <button class="btn small" onclick="addSlots(${doctorId})">${ic('plus')}Ajouter les créneaux cochés</button>
-
-        <h3 style="margin-top:20px">Créneaux à venir (${upcoming.length})</h3>
-        ${upcoming.length === 0 ? '<p class="muted">Aucun créneau à venir.</p>' : `
-        <div class="slot-list">
-            ${upcoming.map(s => `
-                <span class="slot ${s.booked ? 'booked' : ''} slot-admin">
-                    ${esc(new Date(s.dateTime).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }))} ${formatTime(s.dateTime)}
-                    ${s.booked ? '(réservé)' : `<button onclick="deleteSlot(${doctorId}, ${s.id})" title="Supprimer" aria-label="Supprimer">${ic('x')}</button>`}
-                </span>`).join('')}
-        </div>`}`;
-}
-
-async function addSlots(doctorId) {
-    const date = $('slot-date-' + doctorId).value;
-    const hours = [...document.querySelectorAll(`#slot-hours-${doctorId} input:checked`)].map(i => i.value);
-    if (!date || hours.length === 0) {
-        toast('Choisissez une date et au moins une heure', 'error');
-        return;
-    }
-    let added = 0;
-    for (const hour of hours) {
-        try {
-            await api(`/doctor-service/doctors/${doctorId}/slots`, {
-                method: 'POST',
-                body: JSON.stringify({ dateTime: date + 'T' + hour.padStart(2, '0') + ':00:00' })
-            });
-            added++;
-        } catch (e) {
-            // 409 = creneau deja existant : on continue avec les autres
-        }
-    }
-    toast(added + ' créneau(x) ajouté(s)', 'success');
-    renderAdminSlots(doctorId);
-}
-
-async function deleteSlot(doctorId, slotId) {
-    try {
-        await api(`/doctor-service/doctors/${doctorId}/slots/${slotId}`, { method: 'DELETE' });
-        renderAdminSlots(doctorId);
-    } catch (e) {
-        toast(e.message, 'error');
+        $(id).innerHTML = esc(e.message);
     }
 }
 
@@ -956,6 +1113,7 @@ async function cancelFromChat(id) {
 // =====================================================================
 //  AU CHARGEMENT DE LA PAGE
 // =====================================================================
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('chat-panel').hidden && $('modal').hidden) toggleChat(); });
 $('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
 // Session deja ouverte ? (le token est garde dans le navigateur)
@@ -970,7 +1128,8 @@ try {
 
 // Les onclick="..." du HTML generé ont besoin de fonctions globales (le script est un module)
 Object.assign(window, {
-    showAuthTab, doLogin, doRegister, logout, navigate, filterSpecialty, renderDoctorCards, loadSlots,
-    bookByRef, showDoctorDetail, renderDoctorList, renderDoctorCards, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, toggleAdminEdit, saveDoctor, createDoctorAccount, addSlots,
-    deleteSlot, toggleChat, quickChat, sendChat, bookFromChat, cancelFromChat
+    showAuthTab, doLogin, doRegister, demoLogin, logout, navigate, filterSpecialty, renderDoctorCards, loadSlots,
+    bookByRef, showDoctorDetail, renderDoctorList, cancelAppointment, setApptFilter, addDoctor, deleteDoctor, toggleAdminSlots, toggleAdminEdit, saveDoctor, createDoctorAccount,
+    calPick, calNav, calToggle, calPreset, calCopyWeek, HOURS,
+    toggleChat, quickChat, sendChat, bookFromChat, cancelFromChat
 });
