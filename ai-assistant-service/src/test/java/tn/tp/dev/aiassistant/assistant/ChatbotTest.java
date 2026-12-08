@@ -114,4 +114,38 @@ class ChatbotTest {
         ChatResponse r = bot.tryAnswer("liste des médecins", JWT, List.of(), true);
         assertTrue(r.reply().contains("indisponible"));
     }
+
+    @Test
+    void doctorInfoRequestShowsProfileThenSlots() {
+        List<DoctorInfo> docs = List.of(new DoctorInfo(1L, "Dr. Ahmed Ben Ali", "Cardiologie", "71 000 000", "Tunis",
+                "Spécialiste du cœur.", 12, new java.math.BigDecimal("60.00")));
+        ChatResponse r = new Chatbot(directory, appointments, new TriageEngine())
+                .tryAnswer("infos sur Dr Ahmed", JWT, docs, false);
+        assertTrue(r.reply().contains("Expérience : 12 ans"));
+        assertTrue(r.reply().contains("Tarif : 60 TND"));
+        assertTrue(r.reply().contains("Téléphone : 71 000 000"));
+        assertTrue(r.reply().contains("Spécialiste du cœur."));
+        assertEquals(2, r.suggestions().size(), "les creneaux restent proposes apres la fiche");
+    }
+
+    @Test
+    void doctorSlotsRequestStaysSlotsOnly() {
+        ChatResponse r = ask("créneaux du Dr Ahmed");
+        assertTrue(r.reply().startsWith("Voici les prochains créneaux libres de Dr. Ahmed"));
+    }
+
+    @Test
+    void specialtyDoctorsAreRankedByNumberOfAppointments() {
+        List<DoctorInfo> cardios = List.of(new DoctorInfo(1L, "Dr. Ahmed Ben Ali", "Cardiologie"),
+                new DoctorInfo(3L, "Dr. Karim Popular", "Cardiologie"));
+        AppointmentDirectory withStats = new AppointmentDirectory() {
+            public List<AppointmentInfo> myAppointments(String a) { return List.of(); }
+            public java.util.Map<Long, Long> doctorPopularity(String a) { return java.util.Map.of(1L, 2L, 3L, 9L); }
+        };
+        ChatResponse r = new Chatbot(directory, withStats, new TriageEngine())
+                .tryAnswer("je cherche un cardiologue", JWT, cardios, false);
+        int popular = r.reply().indexOf("1. Dr. Karim Popular — 9");
+        int other = r.reply().indexOf("2. Dr. Ahmed Ben Ali — 2");
+        assertTrue(popular >= 0 && other > popular, r.reply());
+    }
 }

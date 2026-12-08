@@ -6,7 +6,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/appointments")
@@ -32,6 +34,14 @@ public class AppointmentController {
     @GetMapping
     public List<Appointment> getAllAppointments() {
         return repository.findAll(Sort.by(Sort.Direction.DESC, "id"));
+    }
+
+    // Popularite : nombre de rendez-vous confirmes par medecin (doctorId -> total), pour classer les medecins
+    @GetMapping("/popularity")
+    public Map<Long, Long> popularity() {
+        Map<Long, Long> counts = new HashMap<>();
+        repository.countConfirmedByDoctor().forEach(r -> counts.put((Long) r[0], (Long) r[1]));
+        return counts;
     }
 
     // Mes rendez-vous

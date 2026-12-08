@@ -15,6 +15,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Partie "chatbot" : repond aux questions precises avec les VRAIES donnees de la base
@@ -94,7 +95,10 @@ public class Chatbot {
         // 5. Un medecin precis ("creneaux du Dr Salma", "Trabelsi")
         DoctorInfo doctor = findDoctorByName(text, doctors);
         if (doctor != null) {
-            return slotsOfDoctor(doctor, authHeader);
+            boolean wantsSlots = has(padded, "creneau", "disponib", "libre", "prochain", "reserver", "rdv", "rendez");
+            boolean wantsInfo = has(padded, "info", "presente", "parle", "qui est", "tarif", "prix", "combien", "adresse",
+                    "telephone", "contact", "experience", "bio", "detail", "fiche", "renseign");
+            return wantsSlots && !wantsInfo ? slotsOfDoctor(doctor, authHeader) : doctorProfile(doctor, authHeader);
         }
 
         // 6. Une specialite precise ("je cherche un cardiologue")
@@ -159,32 +163,91 @@ public class Chatbot {
         return withSlots("Voici les prochains créneaux libres de " + doctor.name() + " (" + doctor.specialty() + ") :", slots);
     }
 
-    private ChatResponse doctorsOfSpecialty(String specialty, List<DoctorInfo> doctors, String authHeader) {
-        List<Suggestion> suggestions = new ArrayList<>();
-        List<String> names = new ArrayList<>();
-        int count = 0;
-        for (DoctorInfo doctor : doctors) {
-            if (!SpecialtyMatcher.same(doctor.specialty(), specialty)) {
-                continue;
-            }
-            names.add(doctor.name());
-            if (count < MAX_DOCTORS) {
-                List<Suggestion> slots = freeSlots(doctor, authHeader, MAX_SLOTS_PER_DOCTOR);
-                if (slots != null && !slots.isEmpty()) {
-                    suggestions.addAll(slots);
-                    count++;
-                }
-            }
+    /** Fiche d'un medecin : infos pratiques + nombre de rendez-vous + prochains creneaux. */
+    private ChatResponse doctorProfile(DoctorInfo d, String authHeader) {
+        StringBuilder reply = new StringBuilder(d.name() + " — " + d.specialty());
+        if (d.experienceYears() != null && d.experienceYears() > 0) {
+            reply.append("\n• Expérience : ").append(d.experienceYears()).append(" ans");
         }
-        if (names.isEmpty()) {
+        if (d.consultationFee() != null && d.consultationFee().signum() > 0) {
+            reply.append("\n• Tarif : ").append(d.consultationFee().stripTrailingZeros().toPlainString()).append(" TND");
+        }
+        if (d.phone() != null && !d.phone().isBlank()) {
+            reply.append("\n• Téléphone : ").append(d.phone());
+        }
+        if (d.address() != null && !d.address().isBlank()) {
+            reply.append("\n• Adresse : ").append(d.address());
+        }
+        long count = popularity(authHeader).getOrDefault(d.id(), 0L);
+        reply.append("\n• Rendez-vous pris : ").append(count);
+        if (d.bio() != null && !d.bio().isBlank()) {
+            reply.append("\n\n").append(d.bio());
+        }
+        List<Suggestion> slots = freeSlots(d, authHeader, MAX_SLOTS_OF_ONE_DOCTOR);
+        if (slots == null || slots.isEmpty()) {
+            reply.append("\n\nAucun créneau libre pour le moment.");
+            return say(reply.toString());
+        }
+        return withSlots(reply.append("\n\nProchains créneaux libres :").toString(), slots);
+    }
+
+    /** Medecins d'une specialite, classes par nombre de rendez-vous (les plus consultes d'abord). */
+    List<DoctorInfo> rankDoctors(String specialty, List<DoctorInfo> doctors, Map<Long, Long> counts) {
+        return doctors.stream()
+                .filter(d -> SpecialtyMatcher.same(d.specialty(), specialty))
+                .sorted(Comparator.comparing((DoctorInfo d) -> counts.getOrDefault(d.id(), 0L)).reversed()
+                        .thenComparing(DoctorInfo::name))
+                .toList();
+    }
+
+    /** "1. Dr. X — 9 rendez-vous · 60 TND · 12 ans d'experience" */
+    static String doctorLine(int rank, DoctorInfo d, Map<Long, Long> counts) {
+        StringBuilder line = new StringBuilder(rank + ". " + d.name() + " — " + counts.getOrDefault(d.id(), 0L) + " rendez-vous");
+        if (d.consultationFee() != null && d.consultationFee().signum() > 0) {
+            line.append(" · ").append(d.consultationFee().stripTrailingZeros().toPlainString()).append(" TND");
+        }
+        if (d.experienceYears() != null && d.experienceYears() > 0) {
+            line.append(" · ").append(d.experienceYears()).append(" ans d'expérience");
+        }
+        return line.toString();
+    }
+
+    private ChatResponse doctorsOfSpecialty(String specialty, List<DoctorInfo> doctors, String authHeader) {
+        Map<Long, Long> counts = popularity(authHeader);
+        List<DoctorInfo> ranked = rankDoctors(specialty, doctors, counts);
+        if (ranked.isEmpty()) {
             return say("Je n'ai aucun médecin en " + specialty + " pour le moment. Spécialités disponibles : "
                     + String.join(", ", specialties(doctors)) + ".");
         }
-        String intro = "En " + specialty + " : " + String.join(", ", names) + ".";
-        if (suggestions.isEmpty()) {
-            return say(intro + " Aucun créneau libre pour le moment.");
+        StringBuilder intro = new StringBuilder("En " + specialty + " (classés par nombre de rendez-vous) :");
+        List<Suggestion> suggestions = new ArrayList<>();
+        int shown = 0;
+        for (int i = 0; i < ranked.size(); i++) {
+            intro.append("\n").append(doctorLine(i + 1, ranked.get(i), counts));
+            if (shown < MAX_DOCTORS) {
+                List<Suggestion> slots = freeSlots(ranked.get(i), authHeader, MAX_SLOTS_PER_DOCTOR);
+                if (slots != null && !slots.isEmpty()) {
+                    suggestions.addAll(slots);
+                    shown++;
+                }
+            }
         }
-        return withSlots(intro + " Voici les prochains créneaux libres :", suggestions);
+        if (suggestions.isEmpty()) {
+            return say(intro + "\nAucun créneau libre pour le moment.");
+        }
+        return withSlots(intro + "\nProchains créneaux libres :", suggestions);
+    }
+
+    /** doctorId -> nombre de rendez-vous confirmes ; vide si le service est indisponible. */
+    Map<Long, Long> popularity(String authHeader) {
+        if (appointmentDirectory == null) {
+            return Map.of();
+        }
+        try {
+            return appointmentDirectory.doctorPopularity(authHeader);
+        } catch (RuntimeException e) {
+            return Map.of();
+        }
     }
 
     private ChatResponse listDoctors(List<DoctorInfo> doctors, String authHeader) {
@@ -227,7 +290,7 @@ public class Chatbot {
     // ------------------------------------------------------------------ outils
 
     /** Creneaux libres d'un medecin (tries). Renvoie null si doctor-service ne repond pas. */
-    private List<Suggestion> freeSlots(DoctorInfo doctor, String authHeader, int limit) {
+    List<Suggestion> freeSlots(DoctorInfo doctor, String authHeader, int limit) {
         try {
             return doctorDirectory.availableSlots(doctor.id(), authHeader).stream()
                     .filter(s -> !s.booked() && s.dateTime() != null)
