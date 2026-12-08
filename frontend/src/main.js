@@ -776,9 +776,96 @@ async function showDashboard() {
                         <td><span class="badge ${a.status === 'CONFIRMED' ? 'ok' : 'off'}">${a.status === 'CONFIRMED' ? 'Confirmé' : 'Annulé'}</span></td>
                     </tr>`).join('')}
             </table></div>`}
-        </div>`;
+        </div>
+        ${demandHtml(doctors, appointments)}`;
 }
 
+// ---------- Analyse de la demande (medecins / specialites) ----------
+const pct = (n, total) => total ? Math.round(n * 1000 / total) / 10 : 0;
+
+// Decision : part de la demande rapportee a la part des medecins de la specialite
+function advice(ratio, demand) {
+    if (!demand) return { cls: 'off', txt: 'Aucune demande : à surveiller' };
+    if (ratio >= 1.3) return { cls: 'ok', txt: 'Très demandée : ajouter des médecins' };
+    if (ratio <= 0.7) return { cls: 'warn', txt: 'Peu demandée : réduire progressivement ou réaffecter' };
+    return { cls: 'spec', txt: 'Demande équilibrée : conserver l\'effectif' };
+}
+
+function donut(rows, total) {
+    let acc = 0;
+    const R = 15.915;   // circonference = 100 : les % servent directement de longueur de trait
+    const arcs = rows.filter(r => r.demand).map(r => {
+        const p = r.demand * 100 / total, o = 25 - acc; acc += p;
+        return `<circle r="${R}" cx="21" cy="21" fill="none" stroke="${r.color}" stroke-width="7"
+            stroke-dasharray="${p} ${100 - p}" stroke-dashoffset="${o}" class="arc">
+            <title>${esc(r.name)} : ${r.demand} RDV (${pct(r.demand, total)} %)</title></circle>`;
+    }).join('');
+    return `<svg viewBox="0 0 42 42" class="donut">${arcs || `<circle r="${R}" cx="21" cy="21" fill="none" stroke="var(--border)" stroke-width="7"/>`}
+        <text x="21" y="22" text-anchor="middle" class="donut-n">${total}</text>
+        <text x="21" y="26" text-anchor="middle" class="donut-l">RDV</text></svg>`;
+}
+
+function demandHtml(doctors, appointments) {
+    const confirmed = appointments.filter(a => a.status === 'CONFIRMED');
+    const total = confirmed.length;
+    const byDoc = {};
+    confirmed.forEach(a => byDoc[a.doctorId] = (byDoc[a.doctorId] || 0) + 1);
+
+    const docs = doctors.map(d => ({ name: d.name, spec: d.specialty || 'Non précisée', demand: byDoc[d.id] || 0 }))
+        .sort((a, b) => b.demand - a.demand);
+    const max = Math.max(1, ...docs.map(d => d.demand));
+
+    const specs = {};
+    docs.forEach(d => {
+        const s = specs[d.spec] = specs[d.spec] || { name: d.spec, demand: 0, doctors: 0 };
+        s.demand += d.demand; s.doctors++;
+    });
+    const rows = Object.values(specs).sort((a, b) => b.demand - a.demand)
+        .map((s, i) => ({ ...s, color: AVATAR_COLORS[i % AVATAR_COLORS.length] }));
+
+    const top = docs[0], low = docs[docs.length - 1];
+    const bar = (d, i) => `
+        <div class="hbar" title="${esc(d.name)} : ${d.demand} RDV (${pct(d.demand, total)} %)">
+            <span class="rank">${i + 1}</span>
+            <div class="hbar-main">
+                <div class="hbar-top"><b>${esc(d.name)}</b><small>${esc(d.spec)}</small></div>
+                <div class="hbar-track"><div class="hbar-fill" style="width:${d.demand * 100 / max}%"></div></div>
+            </div>
+            <span class="hbar-val">${d.demand} · ${pct(d.demand, total)} %</span>
+        </div>`;
+
+    return `
+        <div class="page-title" style="margin-top:22px"><h2>Analyse de la demande</h2>
+            <span class="muted">${total} rendez-vous confirmés</span></div>
+        ${total === 0 ? '<div class="card"><p class="muted">Pas encore de rendez-vous confirmés : les statistiques apparaîtront avec les premières réservations.</p></div>' : `
+        <div class="stats small">
+            <div class="stat s1"><div class="num">${esc(top.name)}</div><div class="lbl">Plus demandé · ${pct(top.demand, total)} %</div></div>
+            <div class="stat s3"><div class="num">${esc(low.name)}</div><div class="lbl">Moins demandé · ${pct(low.demand, total)} %</div></div>
+            <div class="stat s2"><div class="num">${esc(rows[0].name)}</div><div class="lbl">Spécialité la plus demandée · ${pct(rows[0].demand, total)} %</div></div>
+        </div>
+        <div class="charts">
+            <div class="card"><h3>Popularité des médecins</h3>${docs.map(bar).join('')}</div>
+            <div class="card"><h3>Répartition par spécialité</h3>
+                <div class="donut-wrap">${donut(rows, total)}
+                    <div class="legend">${rows.map(r => `
+                        <div class="legend-row"><i style="background:${r.color}"></i>
+                            <span>${esc(r.name)}</span><b>${pct(r.demand, total)} %</b>
+                            <small>${r.demand} RDV · ${r.doctors} médecin${r.doctors > 1 ? 's' : ''}</small></div>`).join('')}
+                    </div></div></div>
+        </div>
+        <div class="card"><h3>Aide à la décision : effectifs par spécialité</h3>
+            <div class="table-wrap"><table>
+                <tr><th>Spécialité</th><th>Médecins</th><th>Demande</th><th>RDV / médecin</th><th>Suggestion</th></tr>
+                ${rows.map(r => {
+                    const a = advice(pct(r.demand, total) / pct(r.doctors, doctors.length), r.demand);
+                    return `<tr><td>${esc(r.name)}</td><td>${r.doctors}</td><td>${pct(r.demand, total)} %</td>
+                        <td>${(r.demand / r.doctors).toFixed(1)}</td><td><span class="badge ${a.cls}">${a.txt}</span></td></tr>`;
+                }).join('')}
+            </table></div>
+            
+        </div>`}`;
+}
+{/* <small class="muted">Suggestion = part de la demande ÷ part des médecins (≥ 1,3 : renforcer ; ≤ 0,7 : alléger).</small> */}
 // =====================================================================
 //  ADMIN : GESTION DES MEDECINS ET DES CRENEAUX
 // =====================================================================

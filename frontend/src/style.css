@@ -279,3 +279,26 @@ button.slot:disabled { cursor: not-allowed; }
 .row-card .time { font-weight: 800; font-size: 1.05rem; color: var(--primary); min-width: 54px; }
 
 @media (max-width: 800px) { .cal-wrap { grid-template-columns: 1fr; } }
+
+/* Analyse de la demande (admin) */
+.charts { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-bottom: 16px; }
+.hbar { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.rank { width: 22px; height: 22px; border-radius: 50%; background: var(--primary-light); color: var(--primary); font-size: .75rem; font-weight: 700; display: grid; place-items: center; flex: none; }
+.hbar-main { flex: 1; min-width: 0; }
+.hbar-top { display: flex; justify-content: space-between; gap: 8px; font-size: .85rem; }
+.hbar-track { height: 8px; background: var(--primary-light); border-radius: 99px; margin-top: 4px; }
+.hbar-fill { height: 100%; background: var(--primary); border-radius: 99px; transition: width .4s; }
+.hbar:hover .hbar-fill { background: var(--info); }
+.hbar-val { font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.donut-wrap { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.donut { width: 170px; flex: none; }
+.arc { transition: stroke-width .15s; } .arc:hover { stroke-width: 8.5; }
+.donut-n { font-size: 7px; font-weight: 800; fill: var(--text-primary); } .donut-l { font-size: 3px; fill: var(--text-secondary); }
+.legend { flex: 1; min-width: 180px; display: grid; gap: 8px; }
+.legend-row { display: grid; grid-template-columns: 12px 1fr auto; gap: 4px 8px; align-items: center; font-size: .88rem; }
+.legend-row i { width: 12px; height: 12px; border-radius: 3px; }
+.legend-row small { grid-column: 2 / 4; }
+.badge.warn { background: #FDF0DC; color: var(--warning); }
+.stat .num { overflow-wrap: anywhere; }
+.stats.small .num { font-size: 1.3rem; }
+@media (max-width: 800px) { .charts { grid-template-columns: 1fr; } }
